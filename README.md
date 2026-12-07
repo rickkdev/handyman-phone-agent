@@ -1,5 +1,7 @@
 # Werkannahme
 
+Plan für den Produktionsstart mit zwei Designpartnern: [Checkliste mit Voraussetzungen, Alternativen und Abnahmekriterien](docs/production-checklist.md).
+
 Deutscher KI-Telefonempfang für Handwerks- und Servicebetriebe. Eigenständiges Projekt mit Inhaberkonten, Betriebswissen, Zusammenfassungen, Rückrufkalender und WhatsApp-Inhaberassistenz.
 
 ## Lokal starten

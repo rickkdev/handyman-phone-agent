@@ -4,6 +4,24 @@ Updated 7 December 2026. Goal: make Werkannahme ready to demonstrate and sell, t
 
 This is an execution plan. An unchecked item is unfinished. Local simulations and provider fixtures do not establish production readiness. No deployment, purchase, registration, call, or message is authorized by this document.
 
+## Customer journey and release boundary
+
+The operator phones prospects personally. Remove the proposed AI onboarding-call flow from the launch UI. Business information is entered by the operator and reviewed with the owner before approval. An interested prospect receives a private business-specific trial, not access to a shared public demo account.
+
+- [ ] Operator creates a private business and expiring owner invitation through the dashboard. No manual SQL or source edits are required.
+- [ ] Operator enters business facts, reviews them with the owner, and records the approved version. Trial routing remains disabled until approval.
+- [ ] Owner calls that business's assigned real trial destination. AI disclosure, honest unknown answers, saved summaries, provisional callbacks, and tenant isolation pass real acceptance.
+- [ ] Trial expiry and cumulative usage limits are visible and enforced before admitting another call. Reserve capacity for admitted calls and bound their duration so concurrent calls cannot exceed the agreed budget.
+- [ ] Operator records acceptance, agreed monthly price and usage policy, invoice reference, payment receipt, and paid-through date. No automatic charge is made.
+- [ ] Operator activates service through the dashboard after approval and payment. Activation and forwarding verification are separate recorded states.
+- [ ] Operator helps the owner configure unanswered-call forwarding, saves the previous carrier settings, exercises acceptance and rollback, and records owner sign-off.
+- [ ] Owner manages business drafts, version approval, and callbacks through real WhatsApp and the dashboard. Delivery failures remain visible to the operator.
+- [ ] Operator can suspend a business immediately through the dashboard. Suspension blocks new AI calls and shows instructions to restore previous carrier handling. It never silently claims to disable the owner's carrier forwarding.
+
+Recruitment readiness requires a real HTTPS deployment and the complete journey exercised with two isolated fictional businesses and controlled recipients. Each future customer's facts, identity, consent, payment, number assignment, and carrier forwarding acceptance remain customer-specific gates. No customer exists yet.
+
+The consolidated commercial decisions, concrete resource proposal, current read-only account observations, and authorization boundaries are in [launch decisions](launch-decisions.md). All proposed defaults there remain unapproved until the operator answers.
+
 ## The launch contract
 
 - [ ] A prospect can try a dedicated demonstration number with fictional business information and receive a real German AI conversation.
@@ -20,7 +38,7 @@ Keep manual, assisted onboarding and the internal callback calendar for this rel
 - Working local dashboard, password accounts, approved business profiles, callback calendar, SQLite persistence, reception simulation, and WhatsApp simulation.
 - Prepared Vapi assistant and webhook handlers, signed Twilio webhook handling, safe WhatsApp linking, and audio transcription adapter.
 - Outgoing jobs are blocked. No production delivery worker or connected phone routing exists. Integration status does not establish live connectivity.
-- Required development credentials are present for Twilio, Vapi, and ElevenLabs. A presence-only check on 7 December exposed no values. Balances and production entitlements were not checked.
+- Required development credentials are present for Twilio, Vapi, and ElevenLabs. Read-only checks on 7 December confirmed an active Full Twilio account with USD 18.85 balance and no WhatsApp senders. ElevenLabs reports active pay-as-you-go access with 0 of 10,000 characters used. These observations do not establish production entitlements or a total spending cap. Vapi phone-number GET succeeded; organization GET returned 401, so current Vapi credit remains unverified.
 - The last recorded real Vapi text test on 3 December returned HTTP 402. Synthetic ElevenLabs transcription succeeded. Both observations are historical, not current quota checks.
 - `npm run verify` passed all 48 local tests on 7 December. See [verification](verification.md) and [integration evidence](integrations.md).
 
@@ -86,6 +104,10 @@ For application units, run `npm run verify` and focused tests before committing.
 - [ ] Dependencies: P1/P2; operator identity-verification and recovery procedure agreed.
 - [ ] Files: `src/auth.mjs`, `src/server.mjs`, `src/db.mjs`, `public/app.js`, `public/index.html`, authentication tests.
 - [ ] Replace public self-enrollment for the pilot with private, expiring invitations or operator provisioning. Add verified ownership, session revocation, assisted password recovery, and a recorded administrator audit trail.
+- [ ] Add operator dashboard controls for business creation, editing and review, private trial provisioning, number assignment, activation, suspension, trial limits, and payment records. Record who changed lifecycle state and why.
+- [ ] Separate operator authority from owner access. Owners cannot extend trials, mark invoices paid, assign provider numbers, activate service, or inspect other businesses.
+- [ ] Replace the AI onboarding-call request panel with the assisted entry and review journey. Outbound sales calls remain the operator's own activity.
+- [ ] Enforce the agreed lifecycle through dashboard, voice, and delivery boundaries. Expired and suspended businesses cannot bypass limits through an old session or provider retry.
 - [ ] Result: only invited owners can enroll, and recovery cannot be requested by merely knowing a phone number.
 - [ ] Unit gate: stolen/expired/reused invitations, number claims, unauthorized recovery, session revocation, and cross-tenant access fail safely.
 - [ ] Live gate: enroll two fictional companies through the real UI. Recover one account and revoke its old session. Confirm the other remains isolated.
@@ -148,6 +170,8 @@ For application units, run `npm run verify` and focused tests before committing.
 - [ ] Files: private partner onboarding record outside Git; reusable `docs/partner-onboarding.md` and acceptance checklist.
 - [ ] Collect the company identity, business number/provider, forwarding capabilities, owner number, expected volume/overlap, opening hours, services, escalation rules, and approved callback policy.
 - [ ] Complete agreement, notices, verified invitation, approved profile, opt-in, WhatsApp link, cost limits, and support contact. Record consent without publishing personal data.
+- [ ] Demonstrate the prospect's approved profile through a private, bounded real telephone trial before requesting paid activation. Record trial start, expiry, usage allowance, and acceptance.
+- [ ] Issue the agreed monthly invoice and record payment and paid-through date. Activate through the operator dashboard only after the agreed payment condition. Document non-payment suspension and reactivation.
 - [ ] Provision or assign a separate authorized AI destination. Save the original carrier settings and obtain exact forwarding-change permission. Never borrow the reference number.
 - [ ] Live gate: call the actual business number. Prove normal pickup still works before forwarding, then prove unanswered forwarding, caller-number handling, correct company voice, saved summary, WhatsApp delivery, and callback confirmation. Test busy/unreachable rules only if requested.
 - [ ] Live gate: remove forwarding and prove previous phone handling is restored. Re-enable only under the agreed activation permission.

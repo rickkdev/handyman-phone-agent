@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
 import { timingSafeEqual, randomUUID } from "node:crypto";
+import { isIP } from "node:net";
 import { openDatabase, transaction } from "./db.mjs";
 import { register, login, sessionFor, sessionCookie } from "./auth.mjs";
 import {
@@ -28,7 +29,6 @@ import {
   newLink,
   validTwilioSignature,
   handleWhatsApp,
-  handleDeliveryStatus,
   handleVapi,
 } from "./webhooks.mjs";
 import { buildAssistant } from "./assistant.mjs";
@@ -38,6 +38,30 @@ import {
   audioTypes,
 } from "./transcription.mjs";
 import { extractWithAI } from "./ai.mjs";
+import {
+  bootstrapOperator,
+  provisionBusiness,
+  inviteOwner,
+  acceptInvite,
+  ownerBusiness,
+  changeBusiness,
+  assignNumber,
+  usageFor,
+  operatorState,
+  operationsStatus,
+  audit,
+} from "./control.mjs";
+import {
+  initializeDelivery,
+  processDeliveries,
+  deliveryStatus,
+  preferencesFor,
+  retryDelivery,
+  resolveUncertain,
+} from "./delivery.mjs";
+import { operationsStatus as storageOperationsStatus } from "./operations.mjs";
+import { exportBusiness, applyRetention } from "./privacy.mjs";
+import { reconcileCalls } from "./voice.mjs";
 
 const mime = {
   ".html": "text/html; charset=utf-8",
@@ -77,7 +101,7 @@ function secretMatches(actual, expected) {
     b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
 }
-function getState(db, tenantId) {
+function getState(db, tenantId, config) {
   const row = db
     .prepare(
       "SELECT id,name,owner_phone,phone_verified,created_at FROM businesses WHERE id=?",
@@ -90,6 +114,9 @@ function getState(db, tenantId) {
     .prepare("SELECT sender FROM whatsapp_links WHERE tenant_id=?")
     .get(tenantId);
   const profile = getProfile(db, tenantId);
+  const service = db
+    .prepare("SELECT status FROM business_access WHERE tenant_id=?")
+    .get(tenantId);
   return {
     business: {
       id: row.id,
@@ -99,6 +126,9 @@ function getState(db, tenantId) {
       createdAt: row.created_at,
     },
     profile,
+    service,
+    usage: usageFor(db, tenantId),
+    whatsapp: preferencesFor(db, tenantId),
     calls: callsFor(db, tenantId),
     callbacks: callbacksFor(db, tenantId),
     blocks: db
@@ -117,10 +147,18 @@ function getState(db, tenantId) {
       )
       .all(tenantId),
     integration: {
-      voice: assignment ? "assigned_not_verified" : "not_connected",
-      whatsapp: link ? "linked_delivery_disabled" : "not_connected",
+      voice: assignment
+        ? config.voiceEnabled
+          ? "enabled_not_verified"
+          : "assigned_not_verified"
+        : "not_connected",
+      whatsapp: link
+        ? config.deliveryEnabled
+          ? "linked_delivery_enabled"
+          : "linked_delivery_disabled"
+        : "not_connected",
       externalCalendar: "not_connected",
-      delivery: "disabled",
+      delivery: config.deliveryEnabled ? "enabled" : "disabled",
       onboardingCall: "requires_authorization",
     },
     onboardingCalls: db
@@ -136,7 +174,19 @@ function getState(db, tenantId) {
     forwarding: {
       businessNumber: profile.approved?.phone || profile.draft.phone || null,
       receptionistNumber: assignment?.number || null,
-      status: "not_verified",
+      status: db
+        .prepare(
+          "SELECT acceptance_at FROM forwarding_checks WHERE tenant_id=?",
+        )
+        .get(tenantId)?.acceptance_at
+        ? "operator_recorded_acceptance"
+        : "not_verified",
+      checks:
+        db
+          .prepare(
+            "SELECT previous_settings AS previousSettings,instructions,acceptance_at AS acceptanceAt,rollback_at AS rollbackAt FROM forwarding_checks WHERE tenant_id=?",
+          )
+          .get(tenantId) || null,
       notice:
         "Kopieren, direkte Anrufe und Simulationen verifizieren keine Rufumleitung.",
     },
@@ -144,6 +194,51 @@ function getState(db, tenantId) {
 }
 export function createApp(config) {
   const db = openDatabase(config.databasePath);
+  initializeDelivery(db);
+  try {
+    bootstrapOperator(db, config);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  let deliveryRun = null;
+  const deliveryTimer = config.deliveryEnabled
+    ? setInterval(() => {
+        if (deliveryRun) return;
+        deliveryRun = processDeliveries(db, config)
+          .catch(() => {
+            db.prepare("INSERT INTO operation_events VALUES(?,?,?,?,?)").run(
+              randomUUID(),
+              "delivery_worker",
+              "failed",
+              "Delivery worker failed; inspect queued jobs",
+              new Date().toISOString(),
+            );
+          })
+          .finally(() => {
+            deliveryRun = null;
+          });
+      }, config.deliveryIntervalMs || 5000)
+    : null;
+  deliveryTimer?.unref();
+  let maintenanceRun = null;
+  const maintenanceTimer = setInterval(() => {
+    if (maintenanceRun) return;
+    maintenanceRun = reconcileCalls(db, config)
+      .catch(() => {
+        db.prepare("INSERT INTO operation_events VALUES(?,?,?,?,?)").run(
+          randomUUID(),
+          "maintenance",
+          "failed",
+          "Voice reconciliation failed",
+          new Date().toISOString(),
+        );
+      })
+      .finally(() => {
+        maintenanceRun = null;
+      });
+  }, 60000);
+  maintenanceTimer.unref();
   const limits = new Map();
   const whatsappInFlight = new Map();
   let baseOrigin = `http://127.0.0.1:${config.port}`;
@@ -173,9 +268,18 @@ export function createApp(config) {
     };
     try {
       const url = new URL(request.url, baseOrigin),
-        path = url.pathname,
         method = request.method;
-      limit(`all:${request.socket.remoteAddress}`, 600);
+      let path = url.pathname;
+      const remote = request.socket.remoteAddress?.replace(/^::ffff:/, "");
+      let clientIP = remote;
+      if (config.trustedProxyAddresses?.includes(remote)) {
+        const forwarded = request.headers["x-forwarded-for"]
+          ?.split(",")
+          .at(-1)
+          .trim();
+        if (forwarded && isIP(forwarded)) clientIP = forwarded;
+      }
+      limit(`all:${clientIP}`, 600);
       const isHook = path.startsWith("/webhooks/");
       if (isHook) {
         if (method !== "POST") fail(405, "Diese Schnittstelle erwartet POST.");
@@ -239,7 +343,7 @@ export function createApp(config) {
             );
           limit(`sender:${params.From || params.MessageSid}`, 30);
           if (path.endsWith("/status"))
-            return send(200, handleDeliveryStatus(db, params));
+            return send(200, deliveryStatus(db, params));
           const eventId = text(params.MessageSid, "Nachrichten-ID", 100),
             digest = hash(
               JSON.stringify(
@@ -327,33 +431,88 @@ export function createApp(config) {
         fail(403, "Diese Herkunft ist nicht zugelassen.");
       if (request.headers["sec-fetch-site"] === "cross-site")
         fail(403, "Websiteübergreifende Anfrage abgewiesen.");
+      if (
+        config.production &&
+        !["GET", "HEAD"].includes(method) &&
+        request.headers.origin !== config.publicOrigin
+      )
+        fail(403, "Für Änderungen ist die sichere Anwendung erforderlich.");
       if (path === "/api/health" && method === "GET")
         return send(200, {
           ok: true,
-          mode: "local",
-          externalCalls: false,
-          externalMessages: false,
+          mode: config.production ? "production" : "local",
+          externalCalls: !!config.voiceEnabled,
+          externalMessages: !!config.deliveryEnabled,
           numberMutations: false,
           audioTranscription: "explicit_upload_consent",
           aiText: "explicit_transfer_consent",
         });
+      if (path === "/api/ready" && method === "GET") {
+        const healthy =
+          db.prepare("PRAGMA quick_check").get().quick_check === "ok";
+        return send(healthy ? 200 : 503, {
+          ok: healthy,
+          liveIntegrations: "not_verified",
+        });
+      }
+      if (path === "/api/monitor" && method === "GET") {
+        if (
+          !config.monitoringToken ||
+          !secretMatches(
+            request.headers.authorization,
+            `Bearer ${config.monitoringToken}`,
+          )
+        )
+          fail(403, "Monitoring-Zugang fehlt.");
+        const status = {
+          ...operationsStatus(db, config),
+          storage: storageOperationsStatus(db, config),
+        };
+        const degraded =
+          status.staleCalls > 0 ||
+          status.databaseIntegrity !== "ok" ||
+          status.deliveryStates.some((row) =>
+            ["failed", "uncertain"].includes(row.state),
+          ) ||
+          !status.storage.database.ok ||
+          status.storage.storage.lowSpace ||
+          status.storage.backup.failed ||
+          status.storage.backup.stale ||
+          status.storage.backup.offHostStale;
+        return send(degraded ? 503 : 200, { ok: !degraded, ...status });
+      }
       const session = sessionFor(db, request);
       if (path === "/api/session" && method === "GET")
         return send(
           200,
           session
-            ? { user: session.user, csrfToken: session.csrfToken }
-            : { user: null },
+            ? {
+                user: session.user,
+                csrfToken: session.csrfToken,
+                enrollmentMode: config.privateEnrollment ? "private" : "public",
+              }
+            : {
+                user: null,
+                enrollmentMode: config.privateEnrollment ? "private" : "public",
+              },
         );
       if (
-        ["/api/auth/register", "/api/auth/login"].includes(path) &&
+        [
+          "/api/auth/register",
+          "/api/auth/login",
+          "/api/auth/accept-invite",
+        ].includes(path) &&
         method === "POST"
       ) {
-        limit(`auth:${request.socket.remoteAddress}`, 12, 15 * 60000);
+        limit(`auth:${clientIP}`, 12, 15 * 60000);
+        if (path.endsWith("register") && config.privateEnrollment)
+          fail(403, "Der Zugang ist nur mit persönlicher Einladung möglich.");
         const input = await jsonBody(request);
         const result = path.endsWith("register")
           ? register(db, input)
-          : login(db, input);
+          : path.endsWith("accept-invite")
+            ? acceptInvite(db, input)
+            : login(db, input);
         return send(
           path.endsWith("register") ? 201 : 200,
           { user: result.user, csrfToken: result.csrfToken },
@@ -362,7 +521,7 @@ export function createApp(config) {
       }
       if (path.startsWith("/api/")) {
         if (!session) fail(401, "Bitte zuerst anmelden.");
-        const tenantId = session.tenantId;
+        let tenantId = session.tenantId;
         if (
           !["GET", "HEAD"].includes(method) &&
           !secretMatches(request.headers["x-csrf-token"], session.csrfToken)
@@ -370,6 +529,153 @@ export function createApp(config) {
           fail(
             403,
             "Die Sitzung muss neu geladen werden. CSRF-Prüfung fehlgeschlagen.",
+          );
+        if (path === "/api/operator" || path.startsWith("/api/operator/")) {
+          if (session.user.role !== "operator")
+            fail(403, "Nur der Betreiber kann diese Aktion ausführen.");
+          if (path === "/api/operator" && method === "GET") {
+            const state = operatorState(db, config);
+            state.operations.storage = storageOperationsStatus(db, config);
+            return send(200, state);
+          }
+          if (path === "/api/operator/retention" && method === "POST") {
+            const input = await jsonBody(request);
+            if (input.confirm !== "DELETE_EXPIRED_CONTENT")
+              fail(
+                400,
+                "Löschung abgelaufener Inhalte muss ausdrücklich bestätigt werden.",
+              );
+            const result = applyRetention(db);
+            audit(
+              db,
+              session.tenantId,
+              null,
+              "retention_run",
+              JSON.stringify(result),
+            );
+            return send(200, result);
+          }
+          if (path === "/api/operator/businesses" && method === "POST")
+            return send(
+              201,
+              provisionBusiness(
+                db,
+                config,
+                session.tenantId,
+                await jsonBody(request),
+              ),
+            );
+          const businessPath = path.match(
+            /^\/api\/operator\/businesses\/([a-f0-9-]{36})(?:\/(.+))?$/,
+          );
+          if (businessPath) {
+            tenantId = businessPath[1];
+            ownerBusiness(db, tenantId);
+            const action = businessPath[2];
+            if (!action && method === "PATCH")
+              return send(
+                200,
+                changeBusiness(
+                  db,
+                  session.tenantId,
+                  tenantId,
+                  await jsonBody(request),
+                ),
+              );
+            if (action === "invite" && method === "POST")
+              return send(
+                201,
+                inviteOwner(db, config, session.tenantId, tenantId),
+              );
+            if (action === "number" && method === "PUT")
+              return send(
+                200,
+                assignNumber(
+                  db,
+                  session.tenantId,
+                  tenantId,
+                  await jsonBody(request),
+                ),
+              );
+            if (action === "forwarding" && method === "PUT") {
+              const input = await jsonBody(request);
+              const previous = text(
+                input.previousSettings,
+                "Bisherige Rufumleitung",
+                4000,
+              );
+              const instructions = text(input.instructions, "Anleitung", 4000);
+              db.prepare(
+                `INSERT INTO forwarding_checks VALUES(?,?,?,?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET
+                previous_settings=excluded.previous_settings,instructions=excluded.instructions,
+                acceptance_at=excluded.acceptance_at,rollback_at=excluded.rollback_at,updated_at=excluded.updated_at`,
+              ).run(
+                tenantId,
+                previous,
+                instructions,
+                input.accepted === true ? new Date().toISOString() : null,
+                input.rollbackTested === true ? new Date().toISOString() : null,
+                new Date().toISOString(),
+              );
+              audit(
+                db,
+                session.tenantId,
+                tenantId,
+                "forwarding_record",
+                "Operator recorded customer carrier checks; no carrier change performed",
+              );
+              return send(200, { ok: true });
+            }
+            if (
+              !/^(state|export|profile(?:\/(?:approve|extract))?|voice\/transcribe|callbacks(?:\/[a-f0-9-]{36})?|availability|blocks(?:\/[a-f0-9-]{36})?|demo\/(?:reception|whatsapp)|assistant|whatsapp\/link)$/.test(
+                action || "",
+              )
+            )
+              fail(404, "Betreiberaktion nicht gefunden.");
+            path = `/api/${action}`;
+            if (!["GET", "HEAD"].includes(method))
+              audit(db, session.tenantId, tenantId, "assisted_update", action);
+          } else {
+            const retryPath = path.match(
+              /^\/api\/operator\/outbox\/([a-f0-9-]{36})\/(retry|resolve)$/,
+            );
+            if (!retryPath || method !== "POST")
+              fail(404, "Betreiberaktion nicht gefunden.");
+            const item = db
+              .prepare("SELECT tenant_id FROM outbox WHERE id=?")
+              .get(retryPath[1]);
+            if (!item) fail(404, "Zustellauftrag nicht gefunden.");
+            try {
+              const result =
+                retryPath[2] === "retry"
+                  ? retryDelivery(db, item.tenant_id, retryPath[1])
+                  : resolveUncertain(
+                      db,
+                      item.tenant_id,
+                      retryPath[1],
+                      await jsonBody(request),
+                    );
+              audit(
+                db,
+                session.tenantId,
+                item.tenant_id,
+                `delivery_${retryPath[2]}`,
+                retryPath[1],
+              );
+              return send(200, result || { ok: true });
+            } catch (error) {
+              if (Number.isInteger(error.status))
+                fail(error.status, error.message);
+              throw error;
+            }
+          }
+        } else if (
+          session.user.role === "operator" &&
+          !["/api/auth/logout"].includes(path)
+        )
+          fail(
+            400,
+            "Bitte zuerst einen Betrieb in der Betreiberübersicht wählen.",
           );
         if (path === "/api/auth/logout" && method === "POST") {
           db.prepare("DELETE FROM sessions WHERE token_hash=?").run(
@@ -385,7 +691,9 @@ export function createApp(config) {
           );
         }
         if (path === "/api/state" && method === "GET")
-          return send(200, getState(db, tenantId));
+          return send(200, getState(db, tenantId, config));
+        if (path === "/api/export" && method === "GET")
+          return send(200, exportBusiness(db, tenantId));
         if (path === "/api/profile" && method === "PATCH") {
           const input = await jsonBody(request);
           return send(
@@ -613,12 +921,16 @@ export function createApp(config) {
     async listen(port = config.port) {
       await new Promise((resolve, reject) => {
         server.once("error", reject);
-        server.listen(port, "127.0.0.1", resolve);
+        server.listen(port, config.host || "127.0.0.1", resolve);
       });
       baseOrigin = `http://127.0.0.1:${server.address().port}`;
       return baseOrigin;
     },
     async close() {
+      if (deliveryTimer) clearInterval(deliveryTimer);
+      clearInterval(maintenanceTimer);
+      if (deliveryRun) await deliveryRun;
+      if (maintenanceRun) await maintenanceRun;
       await new Promise((resolve) => server.close(resolve));
       db.close();
     },

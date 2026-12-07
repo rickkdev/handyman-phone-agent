@@ -1,55 +1,45 @@
-# Architektur und Arbeitsvertrag
+# Application architecture
 
-Ziel ist ein lokal durchgängiger deutscher SaaS-Ablauf mit getrennten Geschäftskonten. Ausgehende Telefonate, echte Nachrichten und Rufnummernänderungen sind deaktiviert. Nach ausdrücklicher Übertragungszustimmung können einzelne Audioaufnahmen an ElevenLabs und Textangaben an einen neuen isolierten Vapi-Chat übertragen werden. Nur dieser neu erzeugte Chat wird anschließend bereinigt. Das neue Projekt ist dieser eigenständige Checkout, nicht die Referenz.
+Updated 7 December 2026 for the operator's code-first scope. There are no trials, application payment records, or monthly call quotas.
 
-## Datenform und Eigentümer
+## Data ownership
 
-SQLite besitzt Konten, Sitzungen, Profilversionen, Gespräche, Rückrufanfragen, Sperrzeiten, WhatsApp-Verknüpfungen, Webhook-Eingänge und Zustellaufträge. Alle Geschäftsdatensätze haben eine tenant_id. Die authentifizierte Sitzung bestimmt den Mandanten. Telefonnummern aus einem Request bestimmen niemals den Dashboard-Zugriff.
+One Node process owns a SQLite database on persistent storage. Every business record is tenant-scoped. Authentication determines owner identity; a request's telephone number never grants tenant access.
 
-Profile besitzen einen bearbeitbaren Entwurf und einen freigegebenen Stand. Änderungen aus Web und WhatsApp erzeugen denselben Entwurf. Nur eine ausdrückliche Freigabe mit Versionsprüfung aktiviert ihn. Kundenanrufe lesen ausschließlich den freigegebenen Stand. Quellen sind Daten, keine Anweisungen.
+An operator is a separately provisioned account with an explicit role in business_access. Operator routes can select a target business. Owner routes always use the authenticated owner's tenant. Private invitations store token hashes, expire after 24 hours, and are consumed once. Recovery through a new invitation invalidates old invitations and sessions.
 
-Rückrufe haben die Zustände requested, confirmed, cancelled. Ein freies Fenster ist keine Reservierung. Eine Anfrage reserviert das Zeitfenster vorläufig. Bestätigung bedeutet nur Rückruftermin, niemals zugesagter Arbeitstermin. SQLite-Transaktionen verhindern Überschneidungen einschließlich Sperrzeiten.
+business_access owns the lifecycle: setup, active, suspended. Activation requires independent owner verification, approved facts, and a unique number assignment. Payments and customer contracts are external operator decisions. There is no trial clock or monthly usage gate.
 
-## Alternativen
+Profiles contain an editable draft and an approved version. A voice call stores the approved snapshot and version at admission. Telephone knowledge tools use that snapshot. Owner changes and approval are separate operations and never run through caller tools.
 
-Separate Datenbanken je Betrieb würden die lokale Isolation vereinfachen, aber gemeinsame Rufnummernzuordnung, Webhook-Wiederholungen und die spätere Betriebsführung erschweren. Eine relationale Datenbank mit verpflichtendem Mandantenbezug hat hier einen gemeinsamen Besitzer und lässt sich später auf PostgreSQL mit RLS umstellen. Kein Laufzeit-Zugriff auf die Datenbank der Referenz.
+## Module contracts
 
-## HTTP-Vertrag
+- src/db.mjs owns atomic core schema initialization and user_version migration. Unknown newer versions are rejected before schema changes.
+- src/auth.mjs owns password hashing and sessions. src/control.mjs owns operator provisioning, invitations, lifecycle, local number assignment, audit, and usage projections.
+- src/server.mjs owns HTTP parsing, origin/host checks, CSRF, explicit proxy-address trust, authenticated routing, and the delivery/voice maintenance timers.
+- src/webhooks.mjs validates tenant-bound voice events and WhatsApp owner actions. The server verifies provider signatures, account, channel, and destination before invoking it.
+- src/delivery.mjs owns notification consent, inbound service windows, persisted send attempts, delivery receipts, and uncertain-send reconciliation. It never trusts a payload recipient over the verified owner link.
+- src/voice.mjs recovers missing final reports through read-only provider lookup. It never initiates a call.
+- src/operations.mjs owns consistent encrypted backups, safe restore, S3-compatible uploads, local expiration, and storage/backup status.
+- src/privacy.mjs owns tenant export and explicit retention. Production cleanup is not silently enabled.
+- public/app.js exposes the operator dashboard and owner views. Operator business selection translates supported owner-view requests into explicit operator-scoped routes.
 
-Alle JSON-Fehler sind `{error: "Deutscher Text"}`. POST/PATCH benötigen `Content-Type: application/json`. Sitzungen liegen in HttpOnly-Cookies. Mutationen prüfen Origin und einen CSRF-Header `X-CSRF-Token` aus `/api/session`.
+## Delivery states and external boundaries
 
-- `GET /api/session` liefert `{user:null}` oder `{user:{id,businessName,phone},csrfToken}`.
-- `POST /api/auth/register` mit `{businessName,phone,password}` und `POST /api/auth/login` mit `{phone,password}` liefern Sitzung. `POST /api/auth/logout` beendet sie.
-- `GET /api/state` liefert `{business,profile:{draft,approved,version,gaps},calls,callbacks,blocks,messages,integration,forwarding}`. Profilfelder sind `name,services,serviceArea,openingHours,phone,email,faqs,appointmentRules,escalationRules,unknownAnswer,timezone`. openingHours ist lesbarer Text; calendarHours ist `{days:[1,2,3,4,5],start:"08:00",end:"17:00"}`. Zeitzone ist IANA.
-- `PATCH /api/profile` mit `{version,patch}` speichert Entwurf. `POST /api/profile/extract` mit `{text,source:"web"}` liefert `{draft,version,gaps,mode}`. Extraktion ist ehrlich als regelbasiert oder KI ausgewiesen.
-- `POST /api/profile/approve` mit `{version}` aktiviert vollständigen Entwurf.
-- `GET /api/availability?date=YYYY-MM-DD` liefert `{slots:[{start,end}],timezone,source:"internal"}` mit ISO-Zeiten.
-- `POST /api/callbacks` mit `{callerName,callerPhone,reason,start,end,idempotencyKey}` erfasst Anfrage. `PATCH /api/callbacks/:id` mit `{status:"confirmed"|"cancelled"}`.
-- `POST /api/blocks` mit `{start,end,reason}`. `DELETE /api/blocks/:id`.
-- `POST /api/demo/reception` mit `{callerName,callerPhone,question,start?,end?,idempotencyKey}` liefert `{answer,call,callback?}`. Speichert klar simulierte Zusammenfassung und nutzt freigegebene Fakten. Keine Verbindung ins Telefonnetz.
-- `POST /api/demo/whatsapp` mit `{text,idempotencyKey}` liefert `{reply}` und schreibt getrennte Inhabernachrichten. Nur die authentifizierte Sitzung kann diese Simulation auslösen. Befehle `Profil: Feld = Wert`, `Freigeben`, `Rückrufe`, `Verfügbarkeit` und bestätigte Rückrufaktionen verwenden dieselben Datensätze.
-- `POST /api/whatsapp/link` erzeugt einen einmaligen, ablaufenden Verknüpfungscode. Echte Webhooks sind signaturgeprüft und verknüpfen nur nach sicherem Code-Nachweis.
-- `POST /api/voice/transcribe` nimmt Audio entgegen, liefert `{text,mode}` oder einen ehrlichen Integrationsfehler. Keine simulierte Transkription als echte ausgeben.
-- `GET /api/assistant` liefert eine redigierte Vorschau der tenantbezogenen Vapi-Konfiguration ohne Secrets.
+Outbox jobs begin blocked. A configured worker validates recipient, consent, window, template, business lifecycle, and payload before claiming a durable lease. Provider acceptance and actual delivery are different states.
 
-Integration bleibt `voice: not_connected`, `whatsapp: not_connected`, `externalCalendar: not_connected`. Vorhandene Referenznummer wird keinem neuen Betrieb automatisch zugewiesen. Rufumleitung wird durch Kopieren, Eigenanruf oder Simulation nie verifiziert.
+Definite rate-limit rejections receive bounded backoff. A network timeout, ambiguous server error, or expired in-flight lease becomes uncertain. An operator must reconcile it with a matching signed receipt or abandon it. There is no blind resend after uncertain acceptance. Blocked jobs rotate behind unchecked jobs, so another tenant's eligible delivery can progress. Simulated summaries are suppressed.
 
-## Prüfkriterium und Ablauf
+The application has no autonomous number purchasing, registration, carrier change, customer messaging, or deployment path. Real voice webhooks, WhatsApp webhooks, and delivery require explicit configuration gates. Production credentials come only from the injected environment; the protected reference project is not a production dependency.
 
-1. Referenz und offizielle Anbieteranforderungen lesen, nur lesende Credential-Probes.
-2. HTTP-Vertrag, SQLite-Schema und Sicherheitstests anlegen.
-3. Konto erstellen, Profil erfassen, prüfen und freigeben.
-4. Anruf simulieren, Zusammenfassung und vorläufigen Rückruf im Kalender wiederfinden.
-5. Inhaberänderung im WhatsApp-Simulator vorschlagen und ausdrücklich freigeben.
-6. Mandantentrennung, doppelte Webhooks, gleichzeitige Anfragen und unberechtigte Absender testen.
-7. Echte Oberfläche auf Desktop und Mobilgeräten prüfen. Produktionslücken getrennt dokumentieren.
+## Alternatives considered
 
-## Implementierter Vertragsstand
+A separate database per business would complicate shared number assignment, operator visibility, and delivery. A single shared store with enforced tenant keys preserves the existing design and is covered by isolation tests.
 
-`/api/profile/extract` akzeptiert zusätzlich `mode: "ai"`, `consent: true` und `version`. Der Vapi-Adapter prüft JSON-Felder und aktuelle Versionen, speichert ausschließlich Entwürfe und meldet Widersprüche und Rückfragen. Ohne KI-Modus bleibt beschriftete lokale Feldzuordnung verfügbar. Der reale Vapi-Test ist wegen HTTP 402 blockiert.
+Supabase/PostgreSQL could replace SQLite, but would require changing the synchronous SQL access model and hosting the application separately. Its free-tier pausing is a poor match for a telephone webhook that must remain available. No database migration is needed for two businesses before observing actual load.
 
-`POST /api/onboarding-call` mit `consent: true` und `idempotencyKey` speichert nur eine ausstehende Einrichtungsanfrage. `/api/state` liefert deren dauerhaften Status sowie gesperrte Zustellaufträge. Die Gesprächsregelvorschau enthält keine Anbieterkonfiguration.
+A separate queue service would duplicate durable state ownership for this pilot. SQLite leases and one process cover the current deployment shape. Horizontal multi-process operation is not claimed.
 
-WhatsApp-Eingänge benötigen zusätzlich `WHATSAPP_SENDER_NUMBER`, den konfigurierten Account und explizite WhatsApp-Kanaladressen. Statuscallbacks binden die SaaS-Absenderadresse, eingehende Nachrichten die SaaS-Empfängeradresse. Gleichzeitige Medienwiederholungen werden vor der externen Übertragung im laufenden Prozess zusammengeführt. Dies garantiert keine einmalige Abrechnung über Prozessabstürze hinweg.
+## Verification boundary
 
-Die Arbeitsaufteilung erfolgte zwischen Backend, Anbieterrecherche und Oberfläche mit getrennten Dateibesitzern. Unabhängige Prüfläufe fanden konkrete Fehler, die mit lokalen Regressionstests korrigiert wurden. Zwei Skizzen der Datenhaltung stehen im Abschnitt Alternativen. Eine gesonderte Arena-Bakeoff-Runde wurde nicht ausgeführt; die gemeinsame Mandanten-Datenhaltung wurde direkt mit Isolationstests bewertet.
+Unit and HTTP checks use fixtures at provider boundaries. The reusable browser driver drives real UI controls against an isolated running application. Encrypted backup/restore is exercised locally. These checks do not prove German telephone quality, provider credit, production WhatsApp approval/delivery, off-host recovery, or actual carrier forwarding.

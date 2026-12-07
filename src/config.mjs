@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { resolve, isAbsolute } from "node:path";
 import { randomBytes } from "node:crypto";
+import { isIP } from "node:net";
 
 const credentialNames = [
   "TWILIO_ACCOUNT_SID",
@@ -14,11 +15,13 @@ const credentialNames = [
 
 export function loadCredentials(
   source = resolve("../phone-agent-template/.env"),
+  environment = process.env,
 ) {
   const credentials = {};
-  const lines = existsSync(source)
-    ? readFileSync(source, "utf8").split(/\r?\n/)
-    : [];
+  const lines =
+    source && existsSync(source)
+      ? readFileSync(source, "utf8").split(/\r?\n/)
+      : [];
   for (const name of credentialNames) {
     const line = lines.find((line) => line.startsWith(`${name}=`));
     if (line)
@@ -26,29 +29,206 @@ export function loadCredentials(
         .slice(name.length + 1)
         .trim()
         .replace(/^(['"])(.*)\1$/, "$2");
-    if (process.env[name]) credentials[name] = process.env[name];
+    if (environment[name]) credentials[name] = environment[name];
   }
   return credentials;
 }
 
-export function loadConfig() {
-  const dataDir = resolve(process.env.APP_DATA_DIR || ".local");
+function integer(environment, name, fallback, min, max) {
+  const value = Number(environment[name] || fallback);
+  if (!Number.isInteger(value) || value < min || value > max)
+    throw new Error(`${name} must be an integer between ${min} and ${max}.`);
+  return value;
+}
+
+export function validateConfig(config) {
+  if (config.production) {
+    if (
+      !config.explicitDataDirectory ||
+      !isAbsolute(config.explicitDataDirectory)
+    )
+      throw new Error(
+        "Production requires an absolute APP_DATA_DIR on persistent storage.",
+      );
+    if (!config.publicOrigin.startsWith("https://"))
+      throw new Error("Production requires an HTTPS APP_PUBLIC_ORIGIN.");
+    if (config.webhookSecret.length < 32)
+      throw new Error(
+        "Production requires WEBHOOK_SECRET of at least 32 characters.",
+      );
+  }
+  if (config.publicOrigin) {
+    let url;
+    try {
+      url = new URL(config.publicOrigin);
+    } catch {
+      throw new Error("APP_PUBLIC_ORIGIN must be a valid origin.");
+    }
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.origin !== config.publicOrigin
+    )
+      throw new Error(
+        "APP_PUBLIC_ORIGIN must contain only scheme and host, without a path or credentials.",
+      );
+  }
+  if (config.trustedProxyAddresses.some((address) => !isIP(address)))
+    throw new Error(
+      "TRUSTED_PROXY_ADDRESSES must contain explicit IP addresses.",
+    );
+  if (Boolean(config.operatorPhone) !== Boolean(config.operatorPassword))
+    throw new Error(
+      "Set both OPERATOR_PHONE and OPERATOR_PASSWORD for operator bootstrap.",
+    );
+  if (config.operatorPhone && !/^\+[1-9]\d{7,14}$/.test(config.operatorPhone))
+    throw new Error("OPERATOR_PHONE must use international telephone format.");
+  if (config.operatorPassword && config.operatorPassword.length < 12)
+    throw new Error("OPERATOR_PASSWORD must have at least 12 characters.");
+  if (config.voiceEnabled && !config.credentials.VAPI_API_KEY)
+    throw new Error("Enabled telephone webhooks require VAPI_API_KEY.");
+  if (
+    config.whatsappEnabled &&
+    (!config.publicOrigin.startsWith("https://") ||
+      !config.credentials.TWILIO_ACCOUNT_SID ||
+      !config.credentials.TWILIO_AUTH_TOKEN ||
+      !/^\+[1-9]\d{7,14}$/.test(config.whatsappSenderNumber))
+  )
+    throw new Error(
+      "Enabled WhatsApp webhooks require HTTPS, account credentials and WHATSAPP_SENDER_NUMBER.",
+    );
+  if (config.deliveryEnabled && !config.whatsappEnabled)
+    throw new Error(
+      "ENABLE_WHATSAPP_DELIVERY requires ENABLE_WHATSAPP_WEBHOOK.",
+    );
+  if (
+    config.backupsEnabled &&
+    !/^[a-f0-9]{64}$/i.test(config.backupEncryptionKey)
+  )
+    throw new Error(
+      "Enabled backups require BACKUP_ENCRYPTION_KEY containing 64 hexadecimal characters.",
+    );
+  if (config.backupUpload) {
+    const upload = config.backupUpload;
+    let endpoint;
+    try {
+      endpoint = new URL(upload.endpoint);
+    } catch {
+      throw new Error("BACKUP_S3_ENDPOINT must be a valid HTTPS origin.");
+    }
+    if (
+      endpoint.protocol !== "https:" ||
+      endpoint.origin !== upload.endpoint ||
+      !upload.bucket ||
+      !upload.region ||
+      !upload.accessKeyId ||
+      !upload.secretAccessKey
+    )
+      throw new Error(
+        "S3 backups require HTTPS origin, bucket, region and scoped credentials.",
+      );
+  }
+  return config;
+}
+
+export function loadConfig(environment = process.env) {
+  const production = environment.NODE_ENV === "production";
+  const dataDir = resolve(environment.APP_DATA_DIR || ".local");
+  const uploadNames = [
+    "BACKUP_S3_ENDPOINT",
+    "BACKUP_S3_BUCKET",
+    "BACKUP_S3_REGION",
+    "BACKUP_S3_ACCESS_KEY_ID",
+    "BACKUP_S3_SECRET_ACCESS_KEY",
+  ];
+  const config = validateConfig({
+    production,
+    explicitDataDirectory: environment.APP_DATA_DIR || "",
+    dataDir,
+    databasePath: resolve(dataDir, "app.sqlite"),
+    host: environment.HOST || (production ? "0.0.0.0" : "127.0.0.1"),
+    port: integer(environment, "PORT", 8791, 0, 65535),
+    credentials: loadCredentials(
+      production ? null : environment.REFERENCE_ENV_PATH,
+      environment,
+    ),
+    webhookSecret: environment.WEBHOOK_SECRET || "",
+    publicOrigin: (environment.APP_PUBLIC_ORIGIN || "").replace(/\/$/, ""),
+    trustedProxyAddresses: (environment.TRUSTED_PROXY_ADDRESSES || "")
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean),
+    operatorPhone: environment.OPERATOR_PHONE || "",
+    operatorPassword: environment.OPERATOR_PASSWORD || "",
+    privateEnrollment: true,
+    enforceLifecycle: true,
+    voiceEnabled: environment.ENABLE_VOICE_WEBHOOK === "1",
+    whatsappEnabled: environment.ENABLE_WHATSAPP_WEBHOOK === "1",
+    deliveryEnabled: environment.ENABLE_WHATSAPP_DELIVERY === "1",
+    whatsappSenderNumber: environment.WHATSAPP_SENDER_NUMBER || "",
+    whatsappTemplateSid: environment.WHATSAPP_SUMMARY_TEMPLATE_SID || "",
+    whatsappTemplateApproved:
+      environment.WHATSAPP_SUMMARY_TEMPLATE_APPROVED === "1",
+    monitoringToken: environment.OPS_HEALTH_TOKEN || "",
+    deliveryIntervalMs: integer(
+      environment,
+      "DELIVERY_INTERVAL_MS",
+      5000,
+      250,
+      60000,
+    ),
+    maxCallDurationSeconds: integer(
+      environment,
+      "MAX_CALL_DURATION_SECONDS",
+      600,
+      60,
+      1800,
+    ),
+    maxConcurrentCalls: integer(environment, "MAX_CONCURRENT_CALLS", 4, 1, 20),
+    maxConcurrentCallsPerBusiness: integer(
+      environment,
+      "MAX_CONCURRENT_CALLS_PER_BUSINESS",
+      2,
+      1,
+      20,
+    ),
+    backupsEnabled: environment.ENABLE_BACKUPS === "1",
+    backupDirectory: resolve(
+      environment.BACKUP_DIRECTORY || resolve(dataDir, "backups"),
+    ),
+    backupEncryptionKey: environment.BACKUP_ENCRYPTION_KEY || "",
+    backupIntervalMs: integer(
+      environment,
+      "BACKUP_INTERVAL_MS",
+      3600000,
+      60000,
+      86400000,
+    ),
+    backupRetentionDays: integer(
+      environment,
+      "BACKUP_RETENTION_DAYS",
+      7,
+      1,
+      90,
+    ),
+    backupUpload: uploadNames.some((name) => environment[name])
+      ? {
+          endpoint: environment.BACKUP_S3_ENDPOINT || "",
+          bucket: environment.BACKUP_S3_BUCKET || "",
+          region: environment.BACKUP_S3_REGION || "",
+          accessKeyId: environment.BACKUP_S3_ACCESS_KEY_ID || "",
+          secretAccessKey: environment.BACKUP_S3_SECRET_ACCESS_KEY || "",
+          prefix: environment.BACKUP_S3_PREFIX || "werkannahme",
+        }
+      : null,
+  });
   mkdirSync(dataDir, { recursive: true });
   const secretPath = resolve(dataDir, "webhook-secret");
-  if (!existsSync(secretPath))
+  if (!config.webhookSecret && !existsSync(secretPath))
     writeFileSync(secretPath, randomBytes(32).toString("hex"), {
       mode: 0o600,
       flag: "wx",
     });
-  return {
-    dataDir,
-    databasePath: resolve(dataDir, "app.sqlite"),
-    port: Number(process.env.PORT || 8791),
-    credentials: loadCredentials(process.env.REFERENCE_ENV_PATH),
-    webhookSecret: readFileSync(secretPath, "utf8").trim(),
-    publicOrigin: process.env.APP_PUBLIC_ORIGIN || "",
-    whatsappEnabled: process.env.ENABLE_WHATSAPP_WEBHOOK === "1",
-    whatsappSenderNumber: process.env.WHATSAPP_SENDER_NUMBER || "",
-    production: process.env.NODE_ENV === "production",
-  };
+  if (!config.webhookSecret)
+    config.webhookSecret = readFileSync(secretPath, "utf8").trim();
+  return config;
 }

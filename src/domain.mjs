@@ -528,6 +528,12 @@ export function idempotent(db, tenantId, scope, key, input, fn) {
       digest,
       JSON.stringify(result),
     );
+    db.prepare("INSERT INTO idempotency_age VALUES(?,?,?,?)").run(
+      tenantId,
+      scope,
+      key,
+      now(),
+    );
     return result;
   });
 }

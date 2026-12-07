@@ -1,5 +1,7 @@
 # Integrationen und Freigabeplan
 
+Historical provider observations follow. For the current implementation and remaining live gates, see [verification](verification.md) and [production checklist](production-checklist.md). The delivery worker, opt-in, retry, and recovery code was implemented on 7 December; the historical statements that it is absent are superseded.
+
 Stand 3. Dezember 2026. Diese Datei trennt beobachtete Kontoeigenschaften, offizielle Anforderungen und noch offene Tests. Die lokale Anwendung ist nicht an eine produktive Telefon- oder WhatsApp-Rufnummer angeschlossen.
 
 ## Nur lesend verifizierte Kontoeigenschaften

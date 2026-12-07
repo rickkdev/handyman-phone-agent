@@ -123,15 +123,12 @@ test("profile form renders and submits the saved custom weekdays, hours and time
   });
 });
 
-test("a profile rendered from saved state shows the requested onboarding call and prevents requesting it again", () => {
+test("business setup does not offer an automated onboarding call", () => {
   const { node } = profileUI();
-  assert.match(node("#app").innerHTML, /disabled>Bereits vorgemerkt<\/button>/);
-  assert.match(
+  assert.doesNotMatch(
     node("#app").innerHTML,
-    /Ihr Einrichtungsanruf ist vorgemerkt\./,
+    /request-interview|interview-consent|Einrichtungsanruf vormerken/,
   );
-  node("#interview-consent").onchange({ target: { checked: true } });
-  assert.equal(node("#request-interview").disabled, true);
 });
 
 test("loading sample data during recording stops the recorder and releases the microphone", async () => {

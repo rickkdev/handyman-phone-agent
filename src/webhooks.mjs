@@ -22,6 +22,7 @@ import {
   addMessage,
 } from "./domain.mjs";
 import { buildAssistant } from "./assistant.mjs";
+import { recordInbound, handleConsent } from "./delivery.mjs";
 
 export function validTwilioSignature(url, params, signature, authToken) {
   if (!authToken || typeof signature !== "string") return false;
@@ -48,7 +49,7 @@ export function newLink(db, tenantId) {
     code,
     expiresAt: new Date(Date.now() + 10 * 60000).toISOString(),
     notice:
-      "Dieser einmalige Code verknüpft nur die im Konto hinterlegte Inhabernummer. An den freigegebenen WhatsApp-Business-Absender senden: Verbinden CODE. Der Versand ist noch nicht eingerichtet.",
+      "Dieser einmalige Code verknüpft nur die im Konto hinterlegte Inhabernummer. An den eingerichteten WhatsApp-Absender senden: Verbinden CODE. Danach Benachrichtigungen erlauben senden, um Zusammenfassungen zu erhalten.",
   };
 }
 export function handleWhatsApp(db, config, params, audioResult = null) {
@@ -98,11 +99,13 @@ export function handleWhatsApp(db, config, params, audioResult = null) {
         pending.tenant_id,
       );
       link = { tenant_id: pending.tenant_id };
+      recordInbound(db, link.tenant_id);
       queueDelivery(db, link.tenant_id, "whatsapp_reply", {
-        text: "Ihre Inhabernummer ist sicher verknüpft. Senden Sie „Profil“ für die Einrichtung.",
+        text: "Ihre Inhabernummer ist sicher verknüpft. Senden Sie Profil für die Einrichtung. Mit Benachrichtigungen erlauben stimmen Sie Hinweisen zu neuen Anrufen zu. STOP beendet diese Hinweise.",
         sender,
       });
     } else {
+      recordInbound(db, link.tenant_id);
       let reply;
       if (Number(params.NumMedia || 0) > 0) {
         if (audioResult?.text) {
@@ -135,7 +138,10 @@ export function handleWhatsApp(db, config, params, audioResult = null) {
               audioResult?.error ||
               "Für Sprachnachrichten benötigen wir Ihre Zustimmung zur Übertragung an ElevenLabs. Senden Sie „Sprachnachrichten erlauben“, um zuzustimmen. Alternativ die Angaben als Text senden.",
           };
-      } else reply = ownerCommand(db, link.tenant_id, body, "whatsapp");
+      } else
+        reply =
+          handleConsent(db, link.tenant_id, body) ||
+          ownerCommand(db, link.tenant_id, body, "whatsapp");
       queueDelivery(db, link.tenant_id, "whatsapp_reply", {
         text: reply.reply,
         sender,
@@ -148,35 +154,6 @@ export function handleWhatsApp(db, config, params, audioResult = null) {
     );
     return { accepted: true };
   });
-}
-export function handleDeliveryStatus(db, params) {
-  const messageId = text(params.MessageSid, "Nachrichten-ID", 100);
-  const status = text(params.MessageStatus, "Zustellstatus", 30);
-  if (
-    !["queued", "sent", "delivered", "read", "failed", "undelivered"].includes(
-      status,
-    )
-  )
-    fail(400, "Unbekannter Zustellstatus.");
-  const item = db
-    .prepare(
-      "SELECT id,state FROM outbox WHERE json_extract(payload,'$.providerMessageId')=?",
-    )
-    .get(messageId);
-  if (!item) return { accepted: true, matched: false };
-  if (
-    item.state === "read" ||
-    (item.state === "delivered" && status !== "read")
-  )
-    return { accepted: true, matched: true };
-  db.prepare("UPDATE outbox SET state=?,detail=? WHERE id=?").run(
-    status,
-    params.ErrorCode
-      ? `Anbieterfehler ${String(params.ErrorCode).slice(0, 20)}`
-      : "Zustellstatus vom signaturgeprüften Anbieter.",
-    item.id,
-  );
-  return { accepted: true, matched: true };
 }
 function safeAnalysis(input) {
   const data =
@@ -214,32 +191,90 @@ export function handleVapi(db, config, payload) {
           )
           .get(call.phoneNumberId)
       : null;
-  if (existing && assignment && existing.tenant_id !== assignment.tenant_id)
+  if (
+    existing &&
+    call.phoneNumberId &&
+    (!assignment || existing.tenant_id !== assignment.tenant_id)
+  )
     fail(403, "Anruf und Rufnummernzuordnung stimmen nicht überein.");
   const tenantId = existing?.tenant_id || assignment?.tenant_id;
   if (!tenantId) fail(404, "Dieser KI-Rufnummer ist kein Betrieb zugeordnet.");
-  const profile = getProfile(db, tenantId).approved;
+  const metric =
+    existing &&
+    db.prepare("SELECT * FROM call_metrics WHERE call_id=?").get(existing.id);
+  const profile = metric?.profile_snapshot
+    ? JSON.parse(metric.profile_snapshot)
+    : getProfile(db, tenantId).approved;
   if (!profile) fail(409, "Für diesen Betrieb ist kein Profil freigegeben.");
   if (message.type === "assistant-request") {
+    if (config.voiceEnabled === false)
+      fail(
+        503,
+        "Die Telefonverbindung ist noch nicht zur Nutzung freigegeben.",
+      );
+    if (existing && existing.status !== "in_progress")
+      fail(409, "Dieser Anruf wurde bereits beendet.");
+    if (config.enforceLifecycle) {
+      const access = db
+        .prepare("SELECT status FROM business_access WHERE tenant_id=?")
+        .get(tenantId);
+      if (access?.status !== "active")
+        fail(403, "Der Telefonempfang dieses Betriebs ist nicht aktiv.");
+      const staleBefore = new Date(
+        Date.now() - ((config.maxCallDurationSeconds || 600) + 300) * 1000,
+      ).toISOString();
+      db.prepare(
+        "UPDATE calls SET status='report_missing' WHERE source='vapi' AND status='in_progress' AND created_at<?",
+      ).run(staleBefore);
+      if (!existing) {
+        const total = db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM calls WHERE source='vapi' AND status='in_progress'",
+          )
+          .get().count;
+        const own = db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM calls WHERE tenant_id=? AND source='vapi' AND status='in_progress'",
+          )
+          .get(tenantId).count;
+        if (
+          total >= (config.maxConcurrentCalls || 4) ||
+          own >= (config.maxConcurrentCallsPerBusiness || 2)
+        )
+          fail(
+            503,
+            "Der Empfang ist ausgelastet. Bitte die vereinbarte Ausweichbehandlung nutzen.",
+          );
+      }
+    }
     if (!config.publicOrigin?.startsWith("https://"))
       fail(503, "Für den Telefonempfang fehlt ein stabiler HTTPS-Webhook.");
-    if (!existing)
-      db.prepare("INSERT INTO calls VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(
-        randomUUID(),
-        tenantId,
-        callId,
-        "",
-        "",
-        "",
-        "",
-        "{}",
-        "vapi",
-        "in_progress",
-        now(),
-      );
+    if (!existing) {
+      const id = randomUUID();
+      transaction(db, () => {
+        db.prepare("INSERT INTO calls VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(
+          id,
+          tenantId,
+          callId,
+          "",
+          "",
+          "",
+          "",
+          "{}",
+          "vapi",
+          "in_progress",
+          now(),
+        );
+        const version = getProfile(db, tenantId).approvedVersion;
+        db.prepare(
+          "INSERT INTO call_metrics(call_id,approved_version,profile_snapshot) VALUES(?,?,?)",
+        ).run(id, version || null, JSON.stringify(profile));
+      });
+    }
     return {
       assistant: {
         ...buildAssistant(profile, config.credentials.ELEVENLABS_VOICE_ID),
+        maxDurationSeconds: config.maxCallDurationSeconds || 600,
         server: {
           url: `${config.publicOrigin.replace(/\/$/, "")}/webhooks/vapi`,
           headers: { "x-vapi-secret": config.webhookSecret },
@@ -253,6 +288,18 @@ export function handleVapi(db, config, payload) {
       "Der Anruf wurde nicht durch einen authentifizierten Empfang gestartet.",
     );
   if (message.type === "tool-calls") {
+    if (
+      config.enforceLifecycle &&
+      db
+        .prepare("SELECT status FROM business_access WHERE tenant_id=?")
+        .get(tenantId)?.status !== "active"
+    )
+      fail(
+        403,
+        "Der Empfang wurde angehalten. Keine neue Rückrufanfrage gespeichert.",
+      );
+    if (existing.status !== "in_progress")
+      fail(409, "Dieser Anruf ist nicht mehr aktiv.");
     if (
       !Array.isArray(message.toolCallList) ||
       message.toolCallList.length > 10
@@ -324,6 +371,27 @@ export function handleVapi(db, config, payload) {
       db.prepare(
         "UPDATE calls SET summary=?,data=?,status='completed' WHERE provider_id=? AND tenant_id=?",
       ).run(summary, JSON.stringify(data), callId, tenantId);
+      const elapsed =
+        Date.parse(message.endedAt) - Date.parse(message.startedAt);
+      const duration =
+        Number.isFinite(message.durationSeconds) && message.durationSeconds >= 0
+          ? message.durationSeconds
+          : Number.isFinite(elapsed) && elapsed >= 0
+            ? elapsed / 1000
+            : null;
+      const cost =
+        Number.isFinite(message.cost) && message.cost >= 0
+          ? message.cost
+          : null;
+      const reason =
+        typeof message.endedReason === "string"
+          ? message.endedReason.slice(0, 200)
+          : "";
+      db.prepare(
+        `INSERT INTO call_metrics(call_id,duration_seconds,cost,ended_reason,ended_at) VALUES(?,?,?,?,?)
+        ON CONFLICT(call_id) DO UPDATE SET duration_seconds=excluded.duration_seconds,cost=excluded.cost,
+        ended_reason=excluded.ended_reason,ended_at=excluded.ended_at`,
+      ).run(existing.id, duration, cost, reason, now());
       queueDelivery(db, tenantId, "summary", { callId, summary });
       queueDelivery(db, tenantId, "provider_cleanup", {
         providerCallId: callId,

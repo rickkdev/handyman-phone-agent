@@ -1,53 +1,51 @@
-# Verifikation der lokalen Version
+# Verification evidence
 
-Stand 3. Dezember 2026. Echte lokale Abläufe, Anbieter-Fixtures und echte Anbieterzugriffe werden getrennt bewertet.
+Updated 7 December 2026. This records the code-first implementation after the operator removed trials, billing features, and monthly call quotas.
 
-Der abschließende Stand besteht aus 48 bestandenen Tests ohne übersprungene Tests. Eine unabhängige Prüfung mit gpt-6.2-astra hat die sechs zusätzlich gefundenen UI-/Datenfehler nach der Korrektur lokal verifiziert. Fünf UI-Regressionstests führen die tatsächlichen Handler mit simuliertem DOM, Mikrofon und HTTP-Antworten aus. Das ersetzt keine echte Mikrofon-/Providerprüfung.
+## Current local results
 
-## Lokale Produktprüfung
+- `npm run verify` passes 91 tests, with no failures or skipped tests.
+- `npm run verify:ui` passes all 13 expected browser steps against an isolated running application.
+- `npm run verify:ui:failure-control` exits 1 with the expected doctor mismatch `200 !== 418`. Its result records failure and successful cleanup.
+- The browser result records no unexpected external browser requests. All provider flags are disabled for the browser run.
+- The encrypted backup and clean-destination restore functions preserve live WAL records and two isolated synthetic tenant values. Wrong-key, tampering, overwrite, and existing-sidecar cases reject safely.
+- Backup and restore CLI scripts were exercised against a synthetic two-tenant database.
+- A signed S3 upload adapter is tested with an injected provider fixture and a separately calculated signature. No actual bucket upload occurred.
+- Schema migration preserves an existing account and approved facts. A failed migration rolls back schema additions, and unknown newer schemas are rejected.
 
-Die Anwendung wurde in der eigenen Chrome-Sitzung des Nutzers geprüft. Ein fiktives Inhaberkonto wurde über das echte Formular erstellt. Betriebswissen wurde gespeichert und freigegeben. Ein simulierter Anruf erzeugte eine deutsche Auskunft, eine gespeicherte Zusammenfassung und eine vorläufige Rückrufreservierung. Die Bestätigung im Kalender änderte ausschließlich den Rückrufstatus.
+The 13 browser steps are doctor, private login, two businesses, approved facts, number mapping, activation, forwarding record, owner invitation, tenant isolation, saved callback, WhatsApp draft approval, suspension, and mobile layout. The forwarding record remains unverified; the driver does not pretend to change a carrier.
 
-Eine Profiländerung wurde im WhatsApp-Simulator vorgeschlagen und mit der angezeigten Version freigegeben. Sie änderte dieselben Webdatensätze. Es wurde keine WhatsApp-Nachricht verschickt.
+## Independent review
 
-Desktop wurde visuell geprüft. Die sieben Dashboard-Seiten wurden bei 320 Pixel Layoutbreite auf horizontale Überläufe geprüft. Nach Korrektur der Grid-Mindestbreiten entsprach ihre Inhaltsbreite der Layoutbreite. Übersicht und Kalender wurden außerdem bei 390 Pixeln geprüft. Die Aufnahmefunktion erzeugte mit einer synthetischen Audioquelle eine abspielbare Browseraufnahme. Ohne Zustimmung blieb die Übertragung deaktiviert. Kein echtes Mikrofon wurde für diese Fixture benutzt.
+An independent reviewer reproduced three defects in the implementation:
 
-`npm run verify` prüft HTTP-Endpunkte, Domänenverhalten und Adapter mit gekennzeichneten Fixtures. Enthalten sind Kontentrennung, Passwortsitzungen, CSRF/Origin/Host, Profilversionen, parallele Rückrufkonflikte, Stornierung, Sperrzeiten, Zeitzonen, Sommerzeitlücken, echte SQLite-Neustartpersistenz, sichere WhatsApp-Verknüpfung, fremde Absender/Kanäle, doppelte Webhooks, gleichzeitige Medienwiederholungen, widersprüchliche KI-Antworten, ungültige Kalenderdatentypen und Bereinigungsfehler. Dringende Anliegen und ausdrücklich abgelehnte Rückrufe haben eigene Regressionstests.
+1. Old blocked WhatsApp jobs could starve another tenant's eligible delivery.
+2. The monitoring endpoint returned healthy status despite failed or stale backups.
+3. Operator text extraction and voice upload were absent from the scoped route allowlist.
 
-## Echte Anbieterzugriffe
+The defects were fixed. Queue fairness, monitoring health, and operator setup have regression checks. The reviewer reran the delivery-starvation reproduction successfully and found no further actionable issue in that reviewed scope. A separate comment review found no eligible comments or suppressions.
 
-| Zugriff | Ergebnis | Belegt nicht |
-| --- | --- | --- |
-| Twilio und Vapi GET-Audit | Zugangsdaten funktionieren. Referenznummer ist lokale US-Nummer mit Voice/SMS/MMS. Kein Twilio-WhatsApp-Sender. | OTP oder Telefonie der neuen Anwendung |
-| Eigener Chrome, Twilio | WhatsApp-Seite zeigt „Get started with WhatsApp“. Keine Einrichtung ausgelöst. | Produktionsfreigabe |
-| Eigener Chrome, Meta | Nach Anmeldung öffnet der Business-Pfad die Portfolio-Erstellung. Nicht abgesendet. | Ausschluss anderer Portfolios oder Registrierungen |
-| Vapi Chat, fiktive Angaben | HTTP 402 wegen Kontozahlungsanforderung. Kein Profil geändert, keine Zahlung ausgelöst. | Erfolgreiche echte KI-Extraktion |
-| ElevenLabs Scribe, synthetische Sprache | Echte Übertragung erfolgreich. Nicht leere Transkription mit 62 Zeichen. | Deutsche Gesprächsqualität oder echte WhatsApp-Medien |
+Cross-family audit-trail review was unavailable because the alternative provider was unauthenticated. The available independent reviewer used the same model family. This limitation is not live production evidence.
 
-Redigierte lokale Artefakte sind `.audit/provider-audit.json`, `.audit/ai-smoke.json` und `.audit/transcription-smoke.json`. Die wiederholbaren Audit-Skripte sind versioniert. Lokale Daten und Audit-Rohdaten bleiben von Git ausgeschlossen.
+## Reusable commands and evidence
 
-Die abschließenden Reviewbelege liegen lokal in `.audit/review.md`, `.audit/final-review.md` und `.audit/fixes-verified.md`. `docs/decisions.tsv` enthält den Entscheidungsnachweis. Ein Abgleich dieses Nachweises mit einem eindeutig zugeordneten vollständigen Hauptlauf-Transkript konnte nicht durchgeführt werden; stattdessen wurden die benannten Dateien, Testergebnisse und Toolbelege geprüft. Sechs CSS-Abschnittskommentare und zwei entbehrliche Codekommentare wurden entfernt. Es gibt keine offenen Kommentar-Constraints.
+The verification skill is `.agents/skills/verify/SKILL.md`. Its feature map covers access, operator lifecycle, approved business knowledge, callbacks, and WhatsApp owner management.
 
-## Noch notwendige reale Telefonprüfungen
+Local artifacts remain outside Git:
 
-Nach ausdrücklicher Freigabe einer konkreten Zielnummer und deren Konfiguration fehlen:
+- `.audit/final-code-verify.txt`
+- `.audit/ui-verification/result.json`
+- `.audit/ui-verification/operator.png`
+- `.audit/ui-verification/operator-mobile.png`
+- `.audit/ui-verification/owner-whatsapp-simulator.png`
+- `.audit/ui-failure-control/result.json`
 
-1. Normalannahme eines Anrufs an die bestehende Geschäftsnummer vor Weiterleitung.
-2. Nichtannahme, tatsächliche Verzögerung, Weiterleitung zur richtigen Mandanten-KI und deutsche KI-Offenlegung.
-3. Sprachverständnis, Stimme, Unterbrechungen, Wissensantworten, unbekannte Antworten und Eskalation.
-4. Verfügbarkeit und vorläufiger Rückruf mit gespeicherter Zusammenfassung.
-5. Original-Anrufernummer, Mailboxkonflikte und gesondert gewünschte Besetzt-/Nichterreichbarkeitsregeln.
-6. Zustellung der Zusammenfassung über einen tatsächlich verbundenen Kanal.
-7. Wiederherstellung vorher gesicherter Anbieterregeln.
+Temporary application data is deleted after browser verification, while evidence survives. No actual phone call, WhatsApp message, resource purchase, provider configuration, or deployment occurred in this implementation phase.
 
-Direkter Anruf auf das KI-Ziel, Kopieren von Anweisungen oder Simulation bestätigt keine Rufumleitung.
+## Outstanding live acceptance
 
-## Noch notwendige reale WhatsApp-Prüfungen
+There is no production URL. Docker is unavailable locally, so the container artifact has not been built. Actual host restart behavior, proxy addresses, off-host backup upload/download/restore, external monitoring alerts, German telephone conversations, real WhatsApp delivery and commands, outside-window templates, and provider-independent fallback remain unverified.
 
-Nach Senderregistrierung oder ausdrücklich freigegebener Sandbox und HTTPS-Konfiguration fehlen echte eingehende Texte und Sprachnachrichten, sichere Inhaberverknüpfung, unbekannte Absender, wiederholte Zustellungen, Opt-in/Widerruf, Antworten, Zusammenfassungen, Vorlagen außerhalb des Kundenservicefensters und fehlgeschlagene Zustellungen. Nach Registrierung der bestehenden Nummer müssen normale Telefonie und WhatsApp getrennt getestet werden.
+Real customer facts, contracts, consent, destination eligibility, and business-number forwarding are later customer-specific work. The [production checklist](production-checklist.md) lists the separate recruitment and activation gates.
 
-Der produktive Versandprozess ist noch nicht implementiert. Signaturgeprüfte Statushandler sind lokal getestet. Diese Tests ersetzen keine echte Zustellbestätigung. Gleichzeitige Audio-Wiederholungen teilen sich einen Anbieteraufruf im laufenden Prozess. Ein Absturz nach Anbieterübertragung und vor Datenbankabschluss kann auf Wiederholung eine zweite Transkriptionsgebühr verursachen.
-
-## Produktionsarbeit
-
-Vapi-Chat-Zahlungsvoraussetzung klären, ohne automatisch Guthaben zu kaufen. Meta-Portfolio und Administrationsrechte bestätigen. Stabile öffentliche Endpunkte, Rufnummernzuordnung und eigene Secrets konfigurieren. Versandprozess mit Zustimmung, Vorlagen und Zustellzuständen implementieren. Datenhaltung, Backups, Migrationen, Kontowiederherstellung, Datenschutz, Aufbewahrung und Anbieterbereinigung umsetzen. Externe Kalender bleiben eine eigene optionale Integration.
+Historical provider observations remain in [integrations](integrations.md). A previously observed Vapi 402 does not establish current credit status, and a successful account GET does not prove a usable call.

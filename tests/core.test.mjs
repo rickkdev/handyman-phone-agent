@@ -163,6 +163,15 @@ test("outgoing delivery callbacks bind the SaaS sender, accept failures and resi
       "",
       new Date().toISOString(),
     );
+  app.db.prepare("UPDATE businesses SET phone_verified=1 WHERE id=?").run(a.id);
+  app.db
+    .prepare("INSERT INTO whatsapp_links VALUES(?,?,?)")
+    .run(`whatsapp:${a.number}`, a.id, new Date().toISOString());
+  app.db
+    .prepare(
+      "INSERT INTO delivery_attempts(outbox_id,provider_message_id,updated_at) VALUES(?,?,?)",
+    )
+    .run(id, "SM-delivery-fixture", Date.now());
   const status = async (value, from = "whatsapp:+15005550006") => {
     const params = {
       AccountSid: "ACfixture",
@@ -964,8 +973,14 @@ test("real Vapi webhooks require own secret and explicit number assignment; summ
   assert.match(start.data.assistant.firstMessage, /KI/);
   assert.equal(start.data.assistant.artifactPlan.recordingEnabled, false);
   assert.equal(start.data.assistant.backgroundSound, "off");
-  assert.equal(start.data.assistant.server.url, "https://new-service.example.test/webhooks/vapi");
-  assert.equal(start.data.assistant.server.headers["x-vapi-secret"], "test-new-service-secret");
+  assert.equal(
+    start.data.assistant.server.url,
+    "https://new-service.example.test/webhooks/vapi",
+  );
+  assert.equal(
+    start.data.assistant.server.headers["x-vapi-secret"],
+    "test-new-service-secret",
+  );
   const slot = (await a.request(`/api/availability?date=${nextMonday()}`)).data
     .slots[0];
   const tool = {

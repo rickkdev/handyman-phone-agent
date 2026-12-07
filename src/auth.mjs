@@ -47,6 +47,9 @@ export function register(db, input) {
       "INSERT INTO businesses(id,name,owner_phone,password_hash,created_at) VALUES(?,?,?,?,?)",
     ).run(business.id, name, ownerPhone, digest, now());
     db.prepare(
+      "INSERT INTO business_access(tenant_id,updated_at) VALUES(?,?)",
+    ).run(business.id, now());
+    db.prepare(
       "INSERT INTO profiles(tenant_id,draft,updated_at) VALUES(?,?,?)",
     ).run(business.id, JSON.stringify(emptyProfile(business)), now());
     return {
@@ -56,6 +59,7 @@ export function register(db, input) {
         businessName: name,
         phone: ownerPhone,
         phoneVerified: false,
+        role: "owner",
       },
     };
   });
@@ -82,6 +86,10 @@ export function login(db, input) {
       businessName: business.name,
       phone: business.owner_phone,
       phoneVerified: Boolean(business.phone_verified),
+      role:
+        db
+          .prepare("SELECT role FROM business_access WHERE tenant_id=?")
+          .get(business.id)?.role || "owner",
     },
   };
 }
@@ -94,7 +102,7 @@ export function sessionFor(db, request) {
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
   const row = db
     .prepare(
-      "SELECT s.*,b.name,b.owner_phone,b.phone_verified FROM sessions s JOIN businesses b ON b.id=s.tenant_id WHERE s.token_hash=? AND s.expires_at>?",
+      "SELECT s.*,b.name,b.owner_phone,b.phone_verified,a.role FROM sessions s JOIN businesses b ON b.id=s.tenant_id JOIN business_access a ON a.tenant_id=b.id WHERE s.token_hash=? AND s.expires_at>?",
     )
     .get(hash(token), Date.now());
   if (!row) return null;
@@ -107,6 +115,7 @@ export function sessionFor(db, request) {
       businessName: row.name,
       phone: row.owner_phone,
       phoneVerified: Boolean(row.phone_verified),
+      role: row.role,
     },
   };
 }

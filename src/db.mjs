@@ -2,7 +2,17 @@ import { DatabaseSync } from "node:sqlite";
 
 export function openDatabase(path) {
   const db = new DatabaseSync(path);
-  db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+  const version = db.prepare("PRAGMA user_version").get().user_version;
+  if (version > 1) {
+    db.close();
+    throw new Error("Database schema is newer than this application.");
+  }
+  try {
+    db.exec(
+      "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;",
+    );
+    transaction(db, () => {
+      db.exec(`
     CREATE TABLE IF NOT EXISTS businesses (
       id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_phone TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL, phone_verified INTEGER NOT NULL DEFAULT 0,
@@ -80,7 +90,55 @@ export function openDatabase(path) {
       detail TEXT NOT NULL, created_at TEXT NOT NULL
     );
   `);
-  return db;
+      if (version < 1) {
+        db.exec(`
+      CREATE TABLE business_access (
+        tenant_id TEXT PRIMARY KEY REFERENCES businesses(id),
+        role TEXT NOT NULL DEFAULT 'owner' CHECK(role IN ('owner','operator')),
+        status TEXT NOT NULL DEFAULT 'setup' CHECK(status IN ('setup','active','suspended')),
+        owner_verified INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO business_access(tenant_id,updated_at) SELECT id,created_at FROM businesses;
+      CREATE TABLE invitations (
+        token_hash TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES businesses(id),
+        expires_at INTEGER NOT NULL, used_at TEXT, created_at TEXT NOT NULL
+      );
+      CREATE TABLE operator_audit (
+        id TEXT PRIMARY KEY, actor_id TEXT NOT NULL REFERENCES businesses(id),
+        tenant_id TEXT REFERENCES businesses(id), action TEXT NOT NULL, detail TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE call_metrics (
+        call_id TEXT PRIMARY KEY REFERENCES calls(id),
+        duration_seconds REAL, cost REAL, currency TEXT NOT NULL DEFAULT 'USD',
+        ended_reason TEXT NOT NULL DEFAULT '', approved_version INTEGER,
+        profile_snapshot TEXT, ended_at TEXT
+      );
+      CREATE TABLE forwarding_checks (
+        tenant_id TEXT PRIMARY KEY REFERENCES businesses(id),
+        previous_settings TEXT NOT NULL, instructions TEXT NOT NULL,
+        acceptance_at TEXT, rollback_at TEXT, updated_at TEXT NOT NULL
+      );
+      CREATE TABLE operation_events (
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL,
+        detail TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE TABLE idempotency_age (
+        tenant_id TEXT NOT NULL, scope TEXT NOT NULL, key TEXT NOT NULL, created_at TEXT NOT NULL,
+        PRIMARY KEY(tenant_id,scope,key),
+        FOREIGN KEY(tenant_id,scope,key) REFERENCES idempotency(tenant_id,scope,key) ON DELETE CASCADE
+      );
+      INSERT INTO idempotency_age SELECT tenant_id,scope,key,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM idempotency;
+      PRAGMA user_version=1;
+    `);
+      }
+    });
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 export function transaction(db, fn) {

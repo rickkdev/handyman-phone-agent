@@ -1,0 +1,12 @@
+.git
+.local
+.audit
+.env
+.env.*
+node_modules
+tests
+test-results
+playwright-report
+*.sqlite*
+*.db
+*.enc

@@ -39,7 +39,9 @@ const brand =
 let session,
   state,
   page = location.hash.slice(1) || "overview",
-  authMode = "register",
+  authMode = "login",
+  operatorState,
+  selectedBusiness = null,
   profileTab = "form",
   selectedSlot = null,
   slots = [],
@@ -113,7 +115,19 @@ function toast(m) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => $("#toast").classList.remove("show"), 4500);
 }
+function businessPath(path) {
+  if (
+    session?.user?.role === "operator" &&
+    selectedBusiness &&
+    /^\/api\/(state|profile(?:\/|$)|callbacks(?:\/|$)|demo\/|availability|blocks(?:\/|$)|assistant|whatsapp\/|voice\/)/.test(
+      path,
+    )
+  )
+    return `/api/operator/businesses/${encodeURIComponent(selectedBusiness)}/${path.slice(5)}`;
+  return path;
+}
 async function api(path, body, method) {
+  path = businessPath(path);
   const csrfAtStart = session?.csrfToken;
   const r = await fetch(path, {
     method: method || (body ? "POST" : "GET"),
@@ -135,15 +149,25 @@ async function api(path, body, method) {
 }
 async function refresh() {
   const owner = session?.user?.id;
+  if (session?.user?.role === "operator" && !selectedBusiness) {
+    const next = await api("/api/operator");
+    if (owner !== session?.user?.id) return;
+    operatorState = next;
+    renderOperator();
+    return;
+  }
+  const businessAtStart = selectedBusiness;
   const next = await api("/api/state");
-  if (owner !== session?.user?.id) return;
+  if (owner !== session?.user?.id || businessAtStart !== selectedBusiness)
+    return;
   state = next;
   render();
 }
 async function init() {
   try {
     session = await api("/api/session");
-    if (session.user) await refresh();
+    if (location.hash.startsWith("#invite=")) renderInvite();
+    else if (session.user) await refresh();
     else renderAuth();
   } catch (e) {
     $("#app").innerHTML =
@@ -154,7 +178,11 @@ window.addEventListener("hashchange", () => {
   clearAudio();
   page = location.hash.slice(1) || "overview";
   selectedSlot = null;
-  if (session?.user) render();
+  if (location.hash.startsWith("#invite=")) renderInvite();
+  else if (session?.user?.role === "operator" && !selectedBusiness)
+    renderOperator();
+  else if (session?.user) render();
+  else renderAuth();
 });
 function navigate(next) {
   if (page === next) render();
@@ -167,8 +195,9 @@ function empty(t, d, i = "phone", a = "") {
   return `<div class="empty">${icon(i)}<h3>${t}</h3><p>${d}</p>${a}</div>`;
 }
 function renderAuth() {
+  if (session?.enrollmentMode !== "public") authMode = "login";
   $("#app").innerHTML =
-    `<div class="auth-layout"><aside class="auth-story">${brand}<div class="auth-copy"><div class="eyebrow">Für Handwerk und Service</div><h1>Sie machen<br>Ihr Handwerk.<br><em>Wir gehen ran.</em></h1><p>Ihr KI-Telefonempfang nimmt Anliegen auf, beantwortet Fragen und bereitet Rückrufe vor. Sie behalten den Überblick.</p><div class="call-example"><div class="actions small" style="justify-content:space-between"><span>So könnte Ihr Empfang klingen</span>${icon("phone")}</div><div class="wave">${[8, 14, 9, 25, 17, 30, 12, 22, 14, 8, 19, 27, 15, 24, 10, 18, 8, 14, 23, 11, 16, 7].map((h) => `<i style="--h:${h}px"></i>`).join("")}</div><p class="small" style="margin:12px 0 0;color:#d0dccb">„Bergmann, Lisa hier. Ich bin eine KI. Worum geht’s?“</p><small style="font-size:9px;color:#91ac92">Textbeispiel · keine laufende Verbindung</small></div></div><div class="auth-foot"><span>Ihre Nummer bleibt Ihre Nummer.</span><span>Ein Betrieb. Ein gemeinsames Wissen.</span></div></aside><main class="auth-main" id="content"><div class="auth-box"><div class="eyebrow">Willkommen bei Werkannahme</div><h2>Mehr Zeit für Ihre Arbeit.</h2><p class="muted small">Richten Sie Ihren Empfang in Ihrem eigenen Tempo ein.</p><div class="auth-tabs" role="tablist" aria-label="Kontozugang"><button role="tab" aria-selected="${authMode === "register"}" class="${authMode === "register" ? "active" : ""}" data-auth="register">Konto erstellen</button><button role="tab" aria-selected="${authMode === "login"}" class="${authMode === "login" ? "active" : ""}" data-auth="login">Anmelden</button></div><form id="auth-form">${authMode === "register" ? '<label class="field">Wie heißt Ihr Betrieb?<input name="businessName" placeholder="z. B. Meisterbetrieb Bergmann" required maxlength="120" autocomplete="organization"></label>' : ""}<label class="field">Ihre Inhaber-Mobilnummer<input name="phone" type="tel" placeholder="+491701234567" required autocomplete="tel"><span class="hint">Internationales Format, z. B. +491701234567.</span></label><label class="field">Passwort<input name="password" type="password" placeholder="Mindestens 12 Zeichen" required minlength="12" autocomplete="${authMode === "register" ? "new-password" : "current-password"}"></label><div id="auth-error" role="alert"></div><button class="btn" type="submit">${authMode === "register" ? "Betrieb einrichten" : "Anmelden"}${icon("arrow")}</button></form><p class="privacy-note">Lokale Entwicklungsversion. Ihre Mobilnummer allein erlaubt keinen Zugang. Eine telefonische Verifizierung ist noch nicht angebunden. Es werden keine SMS verschickt.</p><div class="notice small">Telefonie und WhatsApp werden erst nach Einrichtung und Freigabe verbunden. Sie können den Ablauf lokal testen.</div></div></main></div>`;
+    `<div class="auth-layout"><aside class="auth-story">${brand}<div class="auth-copy"><div class="eyebrow">Für Handwerk und Service</div><h1>Sie machen<br>Ihr Handwerk.<br><em>Wir gehen ran.</em></h1><p>Ihr KI-Telefonempfang nimmt Anliegen auf, beantwortet Fragen und bereitet Rückrufe vor. Sie behalten den Überblick.</p><div class="call-example"><div class="actions small" style="justify-content:space-between"><span>So könnte Ihr Empfang klingen</span>${icon("phone")}</div><div class="wave">${[8, 14, 9, 25, 17, 30, 12, 22, 14, 8, 19, 27, 15, 24, 10, 18, 8, 14, 23, 11, 16, 7].map((h) => `<i style="--h:${h}px"></i>`).join("")}</div><p class="small" style="margin:12px 0 0;color:#d0dccb">„Bergmann, Lisa hier. Ich bin eine KI. Worum geht’s?“</p><small style="font-size:9px;color:#91ac92">Textbeispiel · keine laufende Verbindung</small></div></div><div class="auth-foot"><span>Ihre Nummer bleibt Ihre Nummer.</span><span>Ein Betrieb. Ein gemeinsames Wissen.</span></div></aside><main class="auth-main" id="content"><div class="auth-box"><div class="eyebrow">Willkommen bei Werkannahme</div><h2>Mehr Zeit für Ihre Arbeit.</h2><p class="muted small">Richten Sie Ihren Empfang in Ihrem eigenen Tempo ein.</p>${session?.enrollmentMode === "public" ? `<div class="auth-tabs" role="tablist" aria-label="Kontozugang"><button role="tab" aria-selected="${authMode === "register"}" class="${authMode === "register" ? "active" : ""}" data-auth="register">Konto erstellen</button><button role="tab" aria-selected="${authMode === "login"}" class="${authMode === "login" ? "active" : ""}" data-auth="login">Anmelden</button></div>` : '<p class="notice small">Privater Zugang. Ihr Betrieb wird gemeinsam eingerichtet. Neue Inhaber erhalten eine Einladung.</p>'}<form id="auth-form">${authMode === "register" ? '<label class="field">Wie heißt Ihr Betrieb?<input name="businessName" placeholder="z. B. Meisterbetrieb Bergmann" required maxlength="120" autocomplete="organization"></label>' : ""}<label class="field">Ihre Inhaber-Mobilnummer<input name="phone" type="tel" placeholder="+491701234567" required autocomplete="tel"><span class="hint">Internationales Format, z. B. +491701234567.</span></label><label class="field">Passwort<input name="password" type="password" placeholder="Mindestens 12 Zeichen" required minlength="12" autocomplete="${authMode === "register" ? "new-password" : "current-password"}"></label><div id="auth-error" role="alert"></div><button class="btn" type="submit">${authMode === "register" ? "Betrieb einrichten" : "Anmelden"}${icon("arrow")}</button></form><p class="privacy-note">Ihre Mobilnummer allein erlaubt keinen Zugang. Verwenden Sie Ihre persönliche Einladung und ein eigenes Passwort.</p><div class="notice small">Telefonie und WhatsApp werden erst nach Einrichtung und Freigabe verbunden. Sie können den Ablauf lokal testen.</div></div></main></div>`;
   document.querySelectorAll("[data-auth]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -196,6 +225,182 @@ function renderAuth() {
     }
   };
 }
+function renderInvite() {
+  clearAudio();
+  const token = location.hash.slice("#invite=".length);
+  $("#app").innerHTML =
+    `<main class="invite-page" id="content"><section class="card auth-box"><span class="eyebrow">Ihr privater Zugang</span><h1>Einladung annehmen</h1><p>Ihr Betreiber hat den Betrieb vorbereitet. Legen Sie Ihr eigenes Passwort fest. Der Link ist persönlich und zeitlich begrenzt.</p><form id="invite-form"><label class="field">Neues Passwort<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><button class="btn" type="submit">Zugang einrichten</button><p class="form-status" id="invite-error" role="alert"></p></form><a href="#overview">Zur Anmeldung</a></section></main>`;
+  $("#invite-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const button = $("button[type=submit]", e.target);
+    button.disabled = true;
+    try {
+      await api("/api/auth/accept-invite", {
+        token,
+        password: new FormData(e.target).get("password"),
+      });
+      session = await api("/api/session");
+      selectedBusiness = null;
+      page = "overview";
+      location.replace("#overview");
+      await refresh();
+    } catch (error) {
+      $("#invite-error").textContent = error.message;
+      button.disabled = false;
+    }
+  };
+}
+function showInvite(invite) {
+  const url =
+    invite.url ||
+    `${location.origin}/#invite=${encodeURIComponent(invite.token)}`;
+  modal(
+    "Persönliche Einladung",
+    `<p class="small muted">Nur dem geprüften Inhaber über einen vereinbarten privaten Kanal übergeben. Nicht öffentlich teilen.</p><label class="field">Einladungslink<input id="invite-url" readonly value="${esc(url)}"></label><p class="small muted">Gültig bis ${esc(new Date(invite.expiresAt).toLocaleString("de-DE"))}.</p><button class="btn secondary compact" id="copy-invite">Link kopieren</button>`,
+  );
+  $("#copy-invite").onclick = () => copy(url);
+}
+function operatorBusinessCard(business) {
+  const number = business.number;
+  const usage = business.usage || {};
+  const failures = (business.outbox || []).filter((item) =>
+    ["blocked", "failed", "undelivered", "uncertain", "retry"].includes(
+      item.state,
+    ),
+  );
+  return `<section class="card operator-business" data-business-card="${esc(business.id)}"><div class="card-head"><div><h2>${esc(business.name)}</h2><p>${esc(business.phone)}</p></div><span class="tag ${business.status === "active" ? "green" : "amber"}">${esc(serviceLabel(business.status))}</span></div><div class="operator-checks"><span class="tag ${business.ownerVerified ? "green" : "amber"}">${business.ownerVerified ? "Inhaber geprüft" : "Inhaberprüfung offen"}</span><span class="tag ${business.profileApproved ? "green" : "grey"}">${business.profileApproved ? "Wissen freigegeben" : "Wissen noch nicht freigegeben"}</span><span class="tag grey">${business.whatsapp?.linked ? "WhatsApp verknüpft" : "WhatsApp offen"}</span><span class="tag grey">${business.whatsapp?.optedIn ? "Benachrichtigungen erlaubt" : "Benachrichtigungen nicht erlaubt"}</span></div><p class="small muted">${Number(usage.calls || 0)} Anrufe · ${Number(usage.minutes || 0).toFixed(1)} Minuten · ${esc(usageCostLabel(usage))}. Keine monatliche Anrufquote.</p><div class="actions"><button class="btn compact" data-open-business="${esc(business.id)}">Betrieb öffnen</button><button class="btn secondary compact" data-invite-business="${esc(business.id)}">Inhaber einladen</button>${business.ownerVerified ? "" : `<button class="btn secondary compact" data-verify-owner="${esc(business.id)}">Inhaberprüfung dokumentieren</button>`}<button class="btn secondary compact" data-lifecycle="active" data-business="${esc(business.id)}" ${business.status === "active" ? "disabled" : ""}>Aktivieren</button><button class="btn secondary compact" data-lifecycle="suspended" data-business="${esc(business.id)}" ${business.status === "suspended" ? "disabled" : ""}>Pausieren</button></div><details class="operator-number"><summary>KI-Zielnummer zuordnen${number?.number ? ` · ${esc(number.number)}` : ""}</summary><p class="small muted">Lokale Zuordnung. Anbieter-Verbindung separat prüfen. Diese Eingabe kauft keine Nummer und ändert keinen Anbieter-Webhook.</p><form data-number-form="${esc(business.id)}"><div class="form-grid"><label class="field">Vapi-Rufnummer-ID<input name="providerNumberId" required maxlength="150" value="${esc(number?.providerNumberId || "")}"></label><label class="field">KI-Zielnummer<input name="number" type="tel" required placeholder="+493012345678" value="${esc(number?.number || "")}"></label></div><button class="btn secondary compact" type="submit">Zuordnung speichern</button></form></details>${failures.length ? `<details class="operator-number"><summary>${failures.length} offene Zustellaufträge</summary>${failures.map((item) => `<div class="booking-row"><span class="tag amber">${esc(item.state)}</span><p>${esc(item.detail)}</p>${["failed", "undelivered", "blocked"].includes(item.state) ? `<button class="btn secondary compact" data-retry-delivery="${esc(item.id)}">Erneut prüfen</button>` : ""}${item.state === "uncertain" ? '<p class="small muted">Annahme unklar. Vor einem erneuten Versand im Anbieterprotokoll abgleichen.</p>' : ""}</div>`).join("")}</details>` : ""}</section>`;
+}
+function renderOperator() {
+  if (!operatorState || session?.user?.role !== "operator") return;
+  const businesses = operatorState.businesses || [];
+  $("#app").innerHTML =
+    `<main class="operator-main" id="content" tabindex="-1"><header class="operator-header">${brand}<div class="actions"><span class="tag grey">Betreiberbereich</span><button class="btn secondary compact" id="operator-refresh">Aktualisieren</button><button class="icon-btn" id="operator-logout" aria-label="Abmelden">${icon("logout")}</button></div></header>${heading("Ihre Betriebe", "Gemeinsam einrichten, Wissen freigeben, Anschluss prüfen und manuell aktivieren.")}<div class="notice small">Vertrag und Zahlung verwalten Sie separat. Aktivierung ist Ihre Entscheidung. Eine lokale Nummernzuordnung beweist noch keine echte Verbindung. Pausieren stoppt neue KI-Anrufe, ändert aber keine Rufumleitung beim Kunden.</div><div class="operator-layout"><section class="card"><h2>Betrieb anlegen</h2><form id="create-business-form"><label class="field">Betriebsname<input name="businessName" maxlength="180" autocomplete="organization" required></label><label class="field">Inhaber-Mobilnummer<input name="phone" type="tel" placeholder="+491701234567" required></label><label class="check"><input type="checkbox" name="ownerVerified">Identität des Inhabers unabhängig geprüft</label><p class="small muted">Zum Beispiel im persönlichen Gespräch mit dem tatsächlichen Inhaber. Eine eingetragene Nummer allein ist keine Identitätsprüfung.</p><button class="btn" type="submit">Privaten Betrieb anlegen</button><p class="form-status" id="operator-error" role="alert"></p></form><hr class="divider"><h2>Betriebszustand</h2><div id="operator-operations" class="small muted">${operatorOperations(operatorState.operations)}</div></section><div class="stack">${businesses.map(operatorBusinessCard).join("") || '<section class="card"><h2>Noch kein Betrieb angelegt</h2><p class="small muted">Legen Sie Ihren ersten Betrieb an und prüfen Sie das Wissen gemeinsam mit dem Inhaber.</p></section>'}</div></div></main>`;
+  const action = (work) => async (e) => {
+    e?.preventDefault();
+    try {
+      await work(e);
+    } catch (error) {
+      toast(error.message);
+    }
+  };
+  $("#operator-refresh").onclick = action(() => refresh());
+  $("#operator-logout").onclick = action(async () => {
+    await api("/api/auth/logout", {});
+    session = null;
+    state = null;
+    operatorState = null;
+    selectedBusiness = null;
+    renderAuth();
+  });
+  $("#create-business-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const button = $("button[type=submit]", e.target);
+    button.disabled = true;
+    try {
+      const fields = Object.fromEntries(new FormData(e.target));
+      const result = await api("/api/operator/businesses", {
+        businessName: fields.businessName,
+        phone: fields.phone,
+        ownerVerified: fields.ownerVerified === "on",
+      });
+      await refresh();
+      if (result.invite) showInvite(result.invite);
+      toast("Privater Betrieb angelegt.");
+    } catch (error) {
+      $("#operator-error").textContent = error.message;
+      button.disabled = false;
+    }
+  };
+  document.querySelectorAll("[data-open-business]").forEach((button) => {
+    button.onclick = action(async () => {
+      selectedBusiness = button.dataset.openBusiness;
+      page = "profile";
+      location.hash = "profile";
+      await refresh();
+    });
+  });
+  document.querySelectorAll("[data-invite-business]").forEach((button) => {
+    button.onclick = action(async () =>
+      showInvite(
+        await api(
+          `/api/operator/businesses/${button.dataset.inviteBusiness}/invite`,
+          {},
+        ),
+      ),
+    );
+  });
+  document.querySelectorAll("[data-verify-owner]").forEach((button) => {
+    button.onclick = () =>
+      modal(
+        "Inhaberprüfung dokumentieren",
+        `<p class="small">Bestätigen Sie nur nach unabhängiger Prüfung, dass diese Person den Betrieb vertritt.</p><form id="verify-owner-form"><label class="field">Prüfvermerk<input name="note" maxlength="500" required placeholder="Zum Beispiel persönlich mit Inhaber geprüft"></label><button class="btn" type="submit">Prüfung bestätigen</button></form>`,
+      );
+    button.addEventListener("click", () => {
+      $("#verify-owner-form").onsubmit = action(async (event) => {
+        await api(
+          `/api/operator/businesses/${button.dataset.verifyOwner}`,
+          { ownerVerified: true, note: new FormData(event.target).get("note") },
+          "PATCH",
+        );
+        $("#modal").close();
+        await refresh();
+      });
+    });
+  });
+  document.querySelectorAll("[data-lifecycle]").forEach((button) => {
+    button.onclick = () => {
+      const active = button.dataset.lifecycle === "active";
+      modal(
+        active ? "Betrieb aktivieren" : "Betrieb pausieren",
+        `<p class="small">${active ? "Bestätigen Sie den separat abgeschlossenen Vertrag und die vereinbarte Aktivierung. Betriebswissen, Inhaberprüfung und Nummernzuordnung müssen vollständig sein." : "Neue KI-Anrufe werden abgewiesen. Bereits gespeicherte Anliegen bleiben erhalten. Die Rufumleitung beim Kunden muss bei Bedarf separat zurückgestellt werden."}</p><form id="lifecycle-form"><label class="field">Vermerk<input name="note" maxlength="500" required></label><button class="btn" type="submit">${active ? "Aktivierung bestätigen" : "Pausierung bestätigen"}</button></form>`,
+      );
+      $("#lifecycle-form").onsubmit = action(async (event) => {
+        await api(
+          `/api/operator/businesses/${button.dataset.business}`,
+          {
+            status: button.dataset.lifecycle,
+            note: new FormData(event.target).get("note"),
+          },
+          "PATCH",
+        );
+        $("#modal").close();
+        await refresh();
+      });
+    };
+  });
+  document.querySelectorAll("[data-number-form]").forEach((form) => {
+    form.onsubmit = action(async (event) => {
+      await api(
+        `/api/operator/businesses/${form.dataset.numberForm}/number`,
+        Object.fromEntries(new FormData(event.target)),
+        "PUT",
+      );
+      await refresh();
+      toast("Zuordnung gespeichert. Anbieter-Verbindung separat prüfen.");
+    });
+  });
+  document.querySelectorAll("[data-retry-delivery]").forEach((button) => {
+    button.onclick = action(async () => {
+      await api(
+        `/api/operator/outbox/${button.dataset.retryDelivery}/retry`,
+        {},
+      );
+      await refresh();
+    });
+  });
+  $("#content").focus?.({ preventScroll: true });
+}
+function operatorOperations(operations = {}) {
+  const disk = operations.storage?.storage;
+  const backup = operations.storage?.backup;
+  return `<p>Letzter Abruf ${esc(new Date().toLocaleString("de-DE"))}</p><p>Telefonempfang ${operations.voiceEnabled ? "freigeschaltet" : "gesperrt"}. WhatsApp-Versand ${operations.deliveryEnabled ? "freigeschaltet" : "gesperrt"}.</p><p>Datenprüfung ${operations.databaseIntegrity === "ok" ? "in Ordnung" : "noch nicht bestätigt"}. ${Number(operations.staleCalls || 0)} Anrufe ohne rechtzeitigen Abschluss.</p><p>${disk?.checked ? `Freier Speicher ${(disk.freeBytes / 1024 / 1024).toFixed(0)} MB${disk.lowSpace ? ". Achtung: Speicher wird knapp." : "."}` : "Speicherprüfung noch nicht verfügbar."}</p><p>${!backup?.enabled ? "Datensicherung nicht aktiviert." : backup.failed || backup.stale ? "Datensicherung erfordert Prüfung." : "Datensicherung aktuell."} ${backup?.offHostConfigured ? (backup.offHostStale ? "Externe Sicherung überfällig." : "Externes Sicherungsziel eingerichtet.") : "Externes Sicherungsziel fehlt."}</p><p>Live-Abnahme noch nicht bestätigt. Freischaltung allein ist kein Nachweis echter Telefonie oder Zustellung.</p>${(
+    operations.recentEvents || []
+  )
+    .filter((event) => ["failed", "error", "warning"].includes(event.status))
+    .slice(0, 5)
+    .map((event) => `<p class="error">${esc(event.detail)}</p>`)
+    .join("")}`;
+}
 const navItems = [
   ["overview", "home", "Übersicht"],
   ["calls", "phone", "Anrufe"],
@@ -205,6 +410,8 @@ const navItems = [
   ["forwarding", "forward", "Rufumleitung"],
 ];
 function render() {
+  if (session?.user?.role === "operator" && !selectedBusiness)
+    return renderOperator();
   if (!state) return;
   const name =
     state.profile.draft.name || session.user.businessName || "Ihr Betrieb";
@@ -212,12 +419,23 @@ function render() {
     (x) => x.status === "requested",
   ).length;
   $("#app").innerHTML =
-    `<div class="shell"><aside class="sidebar" id="sidebar">${brand}<div class="business-switch"><div class="avatar">${esc(name.slice(0, 2).toUpperCase())}</div><div><strong>${esc(name)}</strong><small>Ihr Betriebsbereich</small></div></div><div class="nav-label">ARBEITSPLATZ</div><nav class="nav" aria-label="Hauptnavigation">${navItems.map(([id, i, label]) => `<a href="#${id}" ${page === id ? 'aria-current="page"' : ""} class="${page === id ? "active" : ""}">${icon(i)}${label}${id === "calendar" && pending ? `<span class="count">${pending}</span>` : ""}</a>`).join("")}</nav><div class="sidebar-foot"><nav class="nav"><a href="#settings" class="${page === "settings" ? "active" : ""}">${icon("settings")}Einstellungen</a></nav><div class="sidebar-help"><h3>Ein guter Empfang beginnt hier.</h3><p>Hinterlegen Sie, was Ihr Betrieb kann und wann Sie zurückrufen.</p><a class="btn secondary compact" href="#profile">Betriebswissen pflegen ${icon("arrow")}</a></div><div class="owner"><div class="avatar">IN</div><div><strong>Inhaberkonto</strong><small>Mit Passwort geschützt</small></div><button class="icon-btn" id="logout" aria-label="Abmelden">${icon("logout")}</button></div></div></aside><div class="workspace"><header class="topbar"><button class="icon-btn mobile-menu" id="mobile-menu" aria-label="Menü öffnen">${icon("menu")}</button><div class="breadcrumb"><span>Mein Betrieb</span><span>/</span><strong>${esc(navItems.find((x) => x[0] === page)?.[2] || "Einstellungen")}</strong></div><div class="topbar-actions"><span>Geschützter Betriebsbereich</span><span class="tag grey"><span class="dot"></span>Lokale Vorschau</span></div></header><main class="main" id="content" tabindex="-1">${view()}<footer class="footer"><span>Werkannahme · Freiraum fürs Handwerk</span><span>Telefonie & WhatsApp noch nicht verbunden</span></footer></main></div></div>`;
+    `<div class="shell"><aside class="sidebar" id="sidebar">${brand}<div class="business-switch"><div class="avatar">${esc(name.slice(0, 2).toUpperCase())}</div><div><strong>${esc(name)}</strong><small>${session.user.role === "operator" ? "Betreiberansicht" : "Ihr Betriebsbereich"}</small></div></div>${session.user.role === "operator" ? '<button class="btn secondary compact operator-return" id="back-businesses">Alle Betriebe</button>' : ""}<div class="nav-label">ARBEITSPLATZ</div><nav class="nav" aria-label="Hauptnavigation">${navItems.map(([id, i, label]) => `<a href="#${id}" ${page === id ? 'aria-current="page"' : ""} class="${page === id ? "active" : ""}">${icon(i)}${label}${id === "calendar" && pending ? `<span class="count">${pending}</span>` : ""}</a>`).join("")}</nav><div class="sidebar-foot"><nav class="nav"><a href="#settings" class="${page === "settings" ? "active" : ""}">${icon("settings")}Einstellungen</a></nav><div class="sidebar-help"><h3>Ein guter Empfang beginnt hier.</h3><p>Hinterlegen Sie, was Ihr Betrieb kann und wann Sie zurückrufen.</p><a class="btn secondary compact" href="#profile">Betriebswissen pflegen ${icon("arrow")}</a></div><div class="owner"><div class="avatar">IN</div><div><strong>${session.user.role === "operator" ? "Betreiberkonto" : "Inhaberkonto"}</strong><small>Mit Passwort geschützt</small></div><button class="icon-btn" id="logout" aria-label="Abmelden">${icon("logout")}</button></div></div></aside><div class="workspace"><header class="topbar"><button class="icon-btn mobile-menu" id="mobile-menu" aria-label="Menü öffnen">${icon("menu")}</button><div class="breadcrumb"><span>Mein Betrieb</span><span>/</span><strong>${esc(navItems.find((x) => x[0] === page)?.[2] || "Einstellungen")}</strong></div><div class="topbar-actions"><span>Geschützter Betriebsbereich</span><span class="tag ${state.service?.status === "active" ? "green" : "grey"}"><span class="dot"></span>${esc(serviceLabel(state.service?.status))}</span></div></header><main class="main" id="content" tabindex="-1">${view()}<footer class="footer"><span>Werkannahme</span><span>Verbindungsstatus unter Einstellungen</span></footer></main></div></div>`;
+  if (session.user.role === "operator")
+    $("#back-businesses").onclick = async () => {
+      clearAudio();
+      selectedBusiness = null;
+      state = null;
+      page = "overview";
+      location.hash = "overview";
+      await refresh();
+    };
   $("#logout").onclick = async () => {
     clearAudio();
     await api("/api/auth/logout", {});
     session = null;
     state = null;
+    selectedBusiness = null;
+    operatorState = null;
     renderAuth();
   };
   $("#mobile-menu").onclick = (e) => {
@@ -252,7 +470,7 @@ function overviewView() {
   const approved = state.profile.approved,
     pending = state.callbacks.filter((c) => c.status === "requested"),
     confirmed = state.callbacks.filter((c) => c.status === "confirmed");
-  return `<div class="date-label">${esc(new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()))}</div>${heading("Alles Wichtige. Gut im Blick.", "Ihr Empfang, Ihre Anrufe und die nächsten Rückrufe.", '<button class="btn secondary" data-reception>' + icon("phone") + "Empfang testen</button>")}<div class="welcome"><div><span class="eyebrow">${approved ? "Ihr Empfang ist vorbereitet" : "Ihr neuer Mitarbeiter am Telefon"}</span><h2>${approved ? "Ihr Wissen sitzt. Der Anschluss fehlt noch." : "Immer ein offenes Ohr für Ihre Kunden."}</h2><p>${approved ? "Der freigegebene Wissensstand ist im lokalen Test aktiv. Als Nächstes bereiten Sie Ihre Rufumleitung und WhatsApp-Verbindung vor." : "Erzählen Sie uns von Ihrem Betrieb. Ihr Empfang nutzt nur Informationen, die Sie geprüft und freigegeben haben."}</p><a class="btn" href="#${approved ? "forwarding" : "profile"}">${approved ? "Anschluss vorbereiten" : "Betrieb kennenlernen"}${icon("arrow")}</a></div><div class="welcome-art" aria-hidden="true"><div class="phone-tile">${icon("phone")}</div><div class="art-check">${icon("check")}</div></div></div><div class="stats">${[
+  return `<div class="date-label">${esc(new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()))}</div>${heading("Alles Wichtige. Gut im Blick.", "Ihr Empfang, Ihre Anrufe und die nächsten Rückrufe.", '<button class="btn secondary" data-reception>' + icon("phone") + "Empfang testen</button>")}<div class="welcome"><div><span class="eyebrow">${approved ? "Ihr Empfang ist vorbereitet" : "Ihr neuer Mitarbeiter am Telefon"}</span><h2>${approved ? "Ihr Wissen ist freigegeben." : "Immer ein offenes Ohr für Ihre Kunden."}</h2><p>${approved ? "Der Empfang nutzt Ihren freigegebenen Wissensstand. Verbindungen und Dienststatus sehen Sie unter Einstellungen." : "Erzählen Sie uns von Ihrem Betrieb. Ihr Empfang nutzt nur Informationen, die Sie geprüft und freigegeben haben."}</p><a class="btn" href="#${approved ? "forwarding" : "profile"}">${approved ? "Anschluss vorbereiten" : "Betrieb kennenlernen"}${icon("arrow")}</a></div><div class="welcome-art" aria-hidden="true"><div class="phone-tile">${icon("phone")}</div><div class="art-check">${icon("check")}</div></div></div><div class="stats">${[
     [
       "Erfasste Gespräche",
       state.calls.length,
@@ -271,7 +489,7 @@ function overviewView() {
       approved ? "Freigegeben" : "Entwurf",
       "book",
       approved
-        ? "Für lokale Empfangstests aktiv"
+        ? "Für freigegebene Antworten"
         : "Wird erst nach Ihrer Prüfung aktiv",
     ],
   ]
@@ -321,16 +539,48 @@ function overviewView() {
     )}</section><section class="card"><h2>Ihre Verbindungen</h2>${integrationRows()}</section></div></div>`;
 }
 function integrationRows() {
+  const integration = state.integration || {};
   return [
-    ["phone", "Telefonempfang", "Keine KI-Zielnummer zugewiesen"],
-    ["chat", "WhatsApp Business", "Offizielle Verbindung ausstehend"],
-    ["calendar", "Externer Kalender", "Interner Kalender ist verfügbar"],
+    ["phone", "Telefonempfang", integration.voice || "not_connected"],
+    ["chat", "WhatsApp Business", integration.whatsapp || "not_connected"],
+    [
+      "calendar",
+      "Externer Kalender",
+      integration.externalCalendar || "not_connected",
+    ],
   ]
     .map(
-      ([i, t, n]) =>
-        `<div class="integration-row"><div class="integration-mark">${icon(i)}</div><div><strong>${t}</strong><p>${n}</p></div><span class="tag grey">Nicht verbunden</span></div>`,
+      ([i, title, status]) =>
+        `<div class="integration-row"><div class="integration-mark">${icon(i)}</div><div><strong>${title}</strong><p>${esc(connectionLabel(status))}</p></div><span class="tag ${status === "connected" || status === "verified" ? "green" : "grey"}">${esc(connectionLabel(status))}</span></div>`,
     )
     .join("");
+}
+function connectionLabel(status) {
+  return (
+    {
+      not_connected: "Nicht verbunden",
+      assigned_not_verified: "Zugeordnet, nicht live geprüft",
+      linked_delivery_disabled: "Verknüpft, Versand gesperrt",
+      linked: "Inhabernummer verknüpft",
+      connected: "Anbieter verbunden",
+      enabled_not_verified: "Aktiviert, noch nicht live geprüft",
+      verified: "Live geprüft",
+      disabled: "Deaktiviert",
+      enabled: "Aktiviert",
+    }[status] || status
+  );
+}
+function serviceLabel(status) {
+  return (
+    { setup: "In Einrichtung", active: "Aktiv", suspended: "Pausiert" }[
+      status
+    ] || "In Einrichtung"
+  );
+}
+function usageCostLabel(usage) {
+  if (!usage.calls) return "Noch keine echten Anrufe";
+  if (usage.cost == null) return "Kosten noch nicht gemeldet";
+  return `${usage.cost} USD gemeldete Anbieterkosten${usage.missingCostReports ? `, ${usage.missingCostReports} Kostenmeldungen fehlen` : ""}${usage.missingDurationReports ? `, ${usage.missingDurationReports} Zeitmeldungen fehlen` : ""}`;
 }
 function callRows(calls) {
   return calls.length
@@ -361,7 +611,7 @@ function profileView() {
     )
     .join(
       "",
-    )}</div>${profileTab === "form" ? profileForm(p) : profileTab === "text" ? '<form id="extract-form"><label class="field">Was sollte Ihr Empfang wissen?<textarea name="text" style="min-height:220px" placeholder="Leistungen: Sanitär und Heizung" required></textarea><span class="hint">Die lokale Extraktion erkennt Feldnamen, z. B. „Leistungen: Sanitär und Heizung“. Freie Angaben, die nicht zugeordnet werden, werden zur Klärung angezeigt.</span></label><label class="check"><input id="ai-consent" type="checkbox">Ich willige ein, diesen Text und den bisherigen Profilentwurf zur KI-Auswertung an Vapi zu übertragen. Ohne Zustimmung bleibt die Auswertung lokal und regelbasiert.</label><button class="btn" type="submit">Als Entwurf übernehmen ' + icon("arrow") + '</button><div class="form-status" id="extract-status"></div></form>' : voicePanel()}<hr class="divider"><button class="btn ghost compact" id="example-profile">Beispieldaten ins Formular laden</button><p class="small muted" style="margin:9px 0 0">Beispieldaten sind fiktiv. Erst Speichern und Freigeben aktiviert sie.</p></section><section class="card"><div class="guide-step"><div class="step-num">${icon("phone")}</div><div><h2>Lieber am Telefon erzählen?</h2><p class="small muted">Ein Einrichtungsanruf darf erst nach Ihrer ausdrücklichen Einwilligung stattfinden. Die Anrufintegration ist noch nicht eingerichtet.</p><label class="check"><input type="checkbox" id="interview-consent">Ich wünsche einen einmaligen KI-Anruf zur Betriebserfassung und willige darin ein.</label><button class="btn secondary" id="request-interview" disabled>${state.onboardingCalls?.length ? "Bereits vorgemerkt" : "Einrichtungsanruf vormerken"}</button><p class="small muted" id="interview-status" role="status" style="margin:10px 0 0">${esc(state.onboardingCalls?.[0]?.detail || "Nur eine Vormerkung. Es wird kein Anruf gestartet. Die Verbindung und die konkrete Anruffreigabe fehlen noch.")}</p></div></div></section></div><aside class="profile-sidebar stack"><section class="card"><div class="card-head"><h2>Prüfen & freigeben</h2>${icon("shield")}</div><p class="small muted">Änderungen bleiben Entwurf. Ihr Empfang nutzt weiter den zuletzt freigegebenen Stand.</p>${state.profile.gaps.length ? `<div class="notice amber">Bitte ergänzen oder klären<ul class="gaps">${state.profile.gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : '<div class="notice">Alle Pflichtangaben sind vorhanden. Prüfen Sie Inhalt und Rückrufzeiten.</div>'}<label class="check"><input id="approve-check" type="checkbox">Ich habe den gespeicherten Entwurf geprüft. Der Empfang darf diese Informationen verwenden.</label><button class="btn" id="approve-profile" style="width:100%" disabled>Gespeicherten Entwurf freigeben ${icon("check")}</button><div id="profile-status" class="form-status" role="status"></div></section><section class="card"><h2>Aktuell im Empfang</h2>${state.profile.approved ? `<span class="tag green">Freigegebener Wissensstand</span><dl class="profile-summary">${["name", "services", "openingHours", "serviceArea", "unknownAnswer"].map((k) => `<dt>${fields[k]}</dt><dd>${esc(state.profile.approved[k])}</dd>`).join("")}</dl>` : '<p class="small muted">Noch kein freigegebenes Betriebswissen. Ein Empfangstest ist erst nach der Freigabe möglich.</p>'}</section></aside></div>`;
+    )}</div>${profileTab === "form" ? profileForm(p) : profileTab === "text" ? '<form id="extract-form"><label class="field">Was sollte Ihr Empfang wissen?<textarea name="text" style="min-height:220px" placeholder="Leistungen: Sanitär und Heizung" required></textarea><span class="hint">Die lokale Extraktion erkennt Feldnamen, z. B. „Leistungen: Sanitär und Heizung“. Freie Angaben, die nicht zugeordnet werden, werden zur Klärung angezeigt.</span></label><label class="check"><input id="ai-consent" type="checkbox">Ich willige ein, diesen Text und den bisherigen Profilentwurf zur KI-Auswertung an Vapi zu übertragen. Ohne Zustimmung bleibt die Auswertung lokal und regelbasiert.</label><button class="btn" type="submit">Als Entwurf übernehmen ' + icon("arrow") + '</button><div class="form-status" id="extract-status"></div></form>' : voicePanel()}<hr class="divider"><button class="btn ghost compact" id="example-profile">Beispieldaten ins Formular laden</button><p class="small muted" style="margin:9px 0 0">Beispieldaten sind fiktiv. Erst Speichern und Freigeben aktiviert sie.</p></section></div><aside class="profile-sidebar stack"><section class="card"><div class="card-head"><h2>Prüfen & freigeben</h2>${icon("shield")}</div><p class="small muted">Änderungen bleiben Entwurf. Ihr Empfang nutzt weiter den zuletzt freigegebenen Stand.</p>${state.profile.gaps.length ? `<div class="notice amber">Bitte ergänzen oder klären<ul class="gaps">${state.profile.gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : '<div class="notice">Alle Pflichtangaben sind vorhanden. Prüfen Sie Inhalt und Rückrufzeiten.</div>'}<label class="check"><input id="approve-check" type="checkbox">Ich habe den gespeicherten Entwurf geprüft. Der Empfang darf diese Informationen verwenden.</label><button class="btn" id="approve-profile" style="width:100%" disabled>Gespeicherten Entwurf freigeben ${icon("check")}</button><div id="profile-status" class="form-status" role="status"></div></section><section class="card"><h2>Aktuell im Empfang</h2>${state.profile.approved ? `<span class="tag green">Freigegebener Wissensstand</span><dl class="profile-summary">${["name", "services", "openingHours", "serviceArea", "unknownAnswer"].map((k) => `<dt>${fields[k]}</dt><dd>${esc(state.profile.approved[k])}</dd>`).join("")}</dl>` : '<p class="small muted">Noch kein freigegebenes Betriebswissen. Ein Empfangstest ist erst nach der Freigabe möglich.</p>'}</section></aside></div>`;
 }
 function profileForm(p) {
   return `<form id="profile-form"><div class="section-title">Ihr Betrieb</div><div class="form-grid">${["name", "phone", "email", "serviceArea", "services", "openingHours"].map((k) => field(k, p[k], ["services", "openingHours"].includes(k))).join("")}</div><div class="section-title" style="margin-top:12px">Antworten & Grenzen</div>${["faqs", "appointmentRules", "escalationRules", "unknownAnswer"].map((k) => field(k, p[k], true)).join("")}<div class="section-title">Interner Rückrufkalender</div><p class="small muted">Diese Regeln bestimmen freie Rückruffenster. Sie dürfen von Ihren allgemeinen Öffnungszeiten abweichen.</p><div class="form-grid"><label class="field">Zeitzone<select name="timezone">${[...new Set([p.timezone, "Europe/Berlin", "Europe/Vienna", "Europe/Zurich", "UTC", "America/New_York"])].map((t) => `<option ${p.timezone === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><fieldset class="field weekday-field"><legend>Rückruftage</legend><div class="weekday-picks">${[
@@ -430,7 +680,7 @@ function calendarView() {
   }</div></div></section>`;
 }
 function whatsappView() {
-  return `${heading("Ihr Empfang. In Ihrer Tasche.", "Betriebswissen und Rückrufe dort verwalten, wo Sie ohnehin schreiben.")}<div class="whatsapp-layout"><div class="stack"><div class="notice amber">Lokaler WhatsApp-Simulator. Diese Nachrichten verlassen die Anwendung nicht. Eine echte WhatsApp-Verbindung ist noch nicht eingerichtet.</div><section class="card chat-card"><div class="chat-head"><div class="avatar">${icon("chat")}</div><div><strong>Werkannahme · Inhaberassistenz</strong><small>Getrennt von Kundengesprächen · Simulation</small></div></div><div class="chat-messages" id="chat-messages"><div class="bubble">Hallo! Hier verwalten Sie Ihren Betrieb. Ich lege Änderungen als Entwurf an und frage vor der Freigabe nach. Was möchten Sie ändern?<small>Lokaler Assistent</small></div>${state.messages.map((m) => `<div class="bubble ${m.direction === "owner" ? "out" : ""}">${esc(m.text)}<small>${m.source === "simulation" ? "Simulation" : "Inhaberassistenz"}</small></div>`).join("")}</div><form id="whatsapp-form" class="chat-input"><textarea name="text" rows="1" aria-label="Nachricht an die Inhaberassistenz" placeholder="z. B. Rückrufe" required maxlength="10000"></textarea><button class="btn" aria-label="Simulierte Nachricht senden" type="submit">${icon("send")}</button></form></section></div><div class="stack"><section class="card"><span class="eyebrow">Erst vorschlagen, dann freigeben</span><h2>Ein gemeinsamer Wissensstand</h2><p class="small muted">Änderungen erscheinen direkt als Entwurf im Betriebswissen. Der Empfang übernimmt sie erst nach Ihrer Freigabe.</p><p class="small">Probieren Sie diese Nachrichten im Simulator.</p><button class="command" data-command="Profil: Leistungen = Sanitär, Heizung und Wärmepumpen" style="width:100%;text-align:left">Profil: Leistungen = Sanitär, Heizung und Wärmepumpen</button><div class="actions"><button class="btn secondary compact" data-command="Rückrufe">Rückrufe</button><button class="btn secondary compact" data-command="Verfügbarkeit">Verfügbarkeit</button><button class="btn secondary compact" data-command="Freigeben ${state.profile.version}">Freigeben ${state.profile.version}</button></div><hr class="divider"><a class="btn ghost compact" href="#profile">Entwurf im Web prüfen ${icon("arrow")}</a></section><section class="card"><h2>Echtes WhatsApp verbinden</h2><p class="small muted">Eine bekannte Telefonnummer allein genügt nicht. Die Verknüpfung bestätigt den Zugriff auf Ihre Inhabernummer.</p><span class="tag grey">Anbieter noch nicht verbunden</span><p class="small muted" style="margin-top:15px">Ein einmaliger Verknüpfungscode kann vorbereitet werden. Ohne eingerichteten WhatsApp-Sender ist er nicht nutzbar.</p><button class="btn secondary compact" id="link-whatsapp">Verknüpfungscode vorbereiten</button><div id="link-result"></div><hr class="divider"><p class="small muted">Sprachnachrichten im echten WhatsApp benötigen den signaturgeprüften Medienempfang und einen Transkriptionsanbieter. Bis dahin steht die Sprachnotiz im Web zur Verfügung.</p><a href="#profile" class="btn ghost compact">Sprachnotiz aufnehmen ${icon("mic")}</a></section><section class="card"><h2>Geplante Zustellungen</h2><p class="small muted">Zusammenfassungen und Antworten bleiben bis zur echten Anbindung gesperrt. Sie sind nicht versendet.</p>${deliveryRows()}</section></div></div>`;
+  return `${heading("Ihr Empfang. In Ihrer Tasche.", "Betriebswissen und Rückrufe dort verwalten, wo Sie ohnehin schreiben.")}<div class="whatsapp-layout"><div class="stack"><div class="notice amber">Lokaler WhatsApp-Simulator. Dieses Eingabefeld versendet keine WhatsApp-Nachrichten. Echte Nachrichten senden Sie in WhatsApp an den bestätigten Werkannahme-Sender.</div><section class="card chat-card"><div class="chat-head"><div class="avatar">${icon("chat")}</div><div><strong>Werkannahme · Inhaberassistenz</strong><small>Getrennt von Kundengesprächen · Simulation</small></div></div><div class="chat-messages" id="chat-messages"><div class="bubble">Hallo! Hier verwalten Sie Ihren Betrieb. Ich lege Änderungen als Entwurf an und frage vor der Freigabe nach. Was möchten Sie ändern?<small>Lokaler Assistent</small></div>${state.messages.map((m) => `<div class="bubble ${m.direction === "owner" ? "out" : ""}">${esc(m.text)}<small>${m.source === "simulation" ? "Simulation" : "Inhaberassistenz"}</small></div>`).join("")}</div><form id="whatsapp-form" class="chat-input"><textarea name="text" rows="1" aria-label="Nachricht an die Inhaberassistenz" placeholder="z. B. Rückrufe" required maxlength="10000"></textarea><button class="btn" aria-label="Simulierte Nachricht senden" type="submit">${icon("send")}</button></form></section></div><div class="stack"><section class="card"><span class="eyebrow">Erst vorschlagen, dann freigeben</span><h2>Ein gemeinsamer Wissensstand</h2><p class="small muted">Änderungen erscheinen direkt als Entwurf im Betriebswissen. Der Empfang übernimmt sie erst nach Ihrer Freigabe.</p><p class="small">Probieren Sie diese Nachrichten im Simulator.</p><button class="command" data-command="Profil: Leistungen = Sanitär, Heizung und Wärmepumpen" style="width:100%;text-align:left">Profil: Leistungen = Sanitär, Heizung und Wärmepumpen</button><div class="actions"><button class="btn secondary compact" data-command="Rückrufe">Rückrufe</button><button class="btn secondary compact" data-command="Verfügbarkeit">Verfügbarkeit</button><button class="btn secondary compact" data-command="Freigeben ${state.profile.version}">Freigeben ${state.profile.version}</button></div><hr class="divider"><a class="btn ghost compact" href="#profile">Entwurf im Web prüfen ${icon("arrow")}</a></section><section class="card"><h2>Echtes WhatsApp verbinden</h2><p class="small muted">Eine bekannte Telefonnummer allein genügt nicht. Die Verknüpfung bestätigt den Zugriff auf Ihre Inhabernummer.</p><span class="tag grey">${esc(connectionLabel(state.integration?.whatsapp || "not_connected"))}</span><p class="small muted" style="margin-top:15px">Senden Sie den einmaligen Code nur an den offiziellen Werkannahme-Sender. Danach erlauben Sie Zusammenfassungen mit „Benachrichtigungen erlauben“. „STOP“ widerruft den Versand.</p><button class="btn secondary compact" id="link-whatsapp">Verknüpfungscode vorbereiten</button><div id="link-result"></div><hr class="divider"><p class="small muted">Sprachnachrichten im echten WhatsApp benötigen den signaturgeprüften Medienempfang und einen Transkriptionsanbieter. Bis dahin steht die Sprachnotiz im Web zur Verfügung.</p><a href="#profile" class="btn ghost compact">Sprachnotiz aufnehmen ${icon("mic")}</a></section><section class="card"><h2>Geplante Zustellungen</h2><p class="small muted">Der Status zeigt Anbieterannahme, Zustellung oder sichtbare Fehler. „Versendet“ ist keine Zustellbestätigung.</p>${deliveryRows()}</section></div></div>`;
 }
 const providers = {
   "telekom-mobile": {
@@ -537,7 +787,7 @@ function forwardingView() {
   const f = state.forwarding,
     b = f.businessNumber,
     d = f.receptionistNumber;
-  return `${heading("Ihre Nummer bleibt Ihre Nummer.", "Erst klingelt Ihr Telefon. Wenn Sie nicht rangehen, übernimmt Ihr Empfang.")}<div class="grid-2"><div class="stack"><section class="card"><span class="eyebrow">So kommen Anrufe bei Ihnen an</span><h2>Nach etwa 20 Sekunden übernehmen</h2><p class="small muted">Ihr Anbieter und Ihre Geschäftsnummer bleiben bestehen. Die Verzögerung hängt vom Anschluss ab. Telekom-Festnetz nennt beispielsweise 25 Sekunden.</p><div class="number-pair"><div class="number-box"><small>BESTEHENDE GESCHÄFTSNUMMER</small><strong>${esc(b || "Noch nicht hinterlegt")}</strong><p>Hier rufen Ihre Kunden an.</p></div>${icon("arrow")}<div class="number-box"><small>SEPARATES KI-WEITERLEITUNGSZIEL</small><strong>${esc(d || "Noch nicht zugewiesen")}</strong><p>Eigene, diesem Betrieb zugeordnete Nummer.</p></div></div><span class="tag amber">Rufumleitung nicht verifiziert</span><div class="notice amber" style="margin-top:17px">${!b || !d ? "Vor Einrichtung müssen zwei gültige, unterschiedliche und geprüfte Nummern vorliegen. Die Referenznummer wird diesem Betrieb nicht automatisch zugeteilt." : "Prüfen Sie die Zuordnung vor Einrichtung. Kopieren oder ein direkter Anruf beim KI-Ziel bestätigt keine Rufumleitung."}</div><button class="btn secondary compact" id="copy-destination" ${d ? "" : "disabled"} style="margin-top:17px">Zielnummer kopieren</button></section><section class="card"><h2>Ihr Anbieter, Ihr Anschluss</h2><p class="small muted">Aus der Referenz übernommen. Quellenprüfung dort vom 03.12.2026. Vor Einrichtung mit Ihrem Tarif und Gerät abgleichen.</p><label class="field">Anschluss wählen<select id="provider"><option value="">Bitte auswählen</option>${Object.entries(
+  return `${heading("Ihre Nummer bleibt Ihre Nummer.", "Erst klingelt Ihr Telefon. Wenn Sie nicht rangehen, übernimmt Ihr Empfang.")}<div class="grid-2"><div class="stack"><section class="card"><span class="eyebrow">So kommen Anrufe bei Ihnen an</span><h2>Nach etwa 20 Sekunden übernehmen</h2><p class="small muted">Ihr Anbieter und Ihre Geschäftsnummer bleiben bestehen. Die Verzögerung hängt vom Anschluss ab. Telekom-Festnetz nennt beispielsweise 25 Sekunden.</p><div class="number-pair"><div class="number-box"><small>BESTEHENDE GESCHÄFTSNUMMER</small><strong>${esc(b || "Noch nicht hinterlegt")}</strong><p>Hier rufen Ihre Kunden an.</p></div>${icon("arrow")}<div class="number-box"><small>SEPARATES KI-WEITERLEITUNGSZIEL</small><strong>${esc(d || "Noch nicht zugewiesen")}</strong><p>Eigene, diesem Betrieb zugeordnete Nummer.</p></div></div><span class="tag amber">${f.checks?.acceptanceAt ? "Abnahme vom Betreiber dokumentiert" : "Rufumleitung nicht verifiziert"}</span><div class="notice amber" style="margin-top:17px">${!b || !d ? "Vor Einrichtung müssen zwei gültige, unterschiedliche und geprüfte Nummern vorliegen. Die Referenznummer wird diesem Betrieb nicht automatisch zugeteilt." : "Prüfen Sie die Zuordnung vor Einrichtung. Kopieren oder ein direkter Anruf beim KI-Ziel bestätigt keine Rufumleitung."}</div><button class="btn secondary compact" id="copy-destination" ${d ? "" : "disabled"} style="margin-top:17px">Zielnummer kopieren</button></section><section class="card"><h2>Ihr Anbieter, Ihr Anschluss</h2><p class="small muted">Aus der Referenz übernommen. Quellenprüfung dort vom 03.12.2026. Vor Einrichtung mit Ihrem Tarif und Gerät abgleichen.</p><label class="field">Anschluss wählen<select id="provider"><option value="">Bitte auswählen</option>${Object.entries(
     providers,
   )
     .map(([id, p]) => `<option value="${id}">${p.name}</option>`)
@@ -567,10 +817,18 @@ function forwardingView() {
     )
     .join(
       "",
-    )}<div class="notice">Die App kann den Anrufweg derzeit nicht technisch prüfen. Eine Bestätigung setzt einen echten Test über Ihre Geschäftsnummer voraus.</div></section><section class="card"><h2>Nachricht an Anbieter oder IT</h2><p class="small muted">Erst mit hinterlegten Nummern verfügbar. Kopieren versendet nichts und ändert keinen Prüfstatus.</p><textarea id="support-message" class="support-message" readonly>${esc(b && d ? `Bitte für meine Geschäftsnummer ${b} netzseitige bedingte Rufumleitung bei Nichtannahme zur separaten KI-Zielnummer ${d} vorbereiten. Zuerst muss mein Telefon klingeln. Gewünscht sind etwa 20 Sekunden, soweit unterstützt. Tatsächliche Verzögerung bestätigen. Vorher Regeln, Mailbox und Anklopfen sichern. Besetzt und nicht erreichbar nicht gesondert beauftragt. Kosten einschließlich Ausland und Roaming sowie Anrufernummer klären. Andere Regeln erhalten. Rückweg anhand Sicherung dokumentieren. Danach Normalannahme, verzögerte Weiterleitung, KI-Identität und Zusammenfassung über Geschäftsnummer testen.` : "Noch nicht verfügbar. Hinterlegen und prüfen Sie zuerst Geschäftsnummer und separate KI-Zielnummer.")}</textarea><button class="btn secondary compact" id="copy-support" ${b && d ? "" : "disabled"} style="margin-top:13px">Nachricht kopieren</button></section></div></div>`;
+    )}<div class="notice">Die App kann den Anrufweg derzeit nicht technisch prüfen. Eine Bestätigung setzt einen echten Test über Ihre Geschäftsnummer voraus.</div></section><section class="card"><h2>Nachricht an Anbieter oder IT</h2><p class="small muted">Erst mit hinterlegten Nummern verfügbar. Kopieren versendet nichts und ändert keinen Prüfstatus.</p><textarea id="support-message" class="support-message" readonly>${esc(b && d ? `Bitte für meine Geschäftsnummer ${b} netzseitige bedingte Rufumleitung bei Nichtannahme zur separaten KI-Zielnummer ${d} vorbereiten. Zuerst muss mein Telefon klingeln. Gewünscht sind etwa 20 Sekunden, soweit unterstützt. Tatsächliche Verzögerung bestätigen. Vorher Regeln, Mailbox und Anklopfen sichern. Besetzt und nicht erreichbar nicht gesondert beauftragt. Kosten einschließlich Ausland und Roaming sowie Anrufernummer klären. Andere Regeln erhalten. Rückweg anhand Sicherung dokumentieren. Danach Normalannahme, verzögerte Weiterleitung, KI-Identität und Zusammenfassung über Geschäftsnummer testen.` : "Noch nicht verfügbar. Hinterlegen und prüfen Sie zuerst Geschäftsnummer und separate KI-Zielnummer.")}</textarea><button class="btn secondary compact" id="copy-support" ${b && d ? "" : "disabled"} style="margin-top:13px">Nachricht kopieren</button></section></div></div>${forwardingRecordView()}`;
+}
+function forwardingRecordView() {
+  const checks = state.forwarding?.checks;
+  if (session?.user?.role !== "operator")
+    return checks
+      ? `<section class="card" style="margin-top:24px"><h2>Dokumentierter Anschluss</h2><p class="small muted">${checks.acceptanceAt ? "Der Betreiber hat die Abnahme dokumentiert." : "Eine Abnahme ist noch nicht dokumentiert."} ${checks.rollbackAt ? "Der Rückweg wurde dokumentiert getestet." : "Der Rückweg ist noch nicht als getestet dokumentiert."}</p><h3>Wiederherstellung</h3><p class="small prewrap">${esc(checks.previousSettings)}</p><h3>Vereinbarte Anleitung</h3><p class="small prewrap">${esc(checks.instructions)}</p></section>`
+      : "";
+  return `<section class="card" style="margin-top:24px"><h2>Anschluss und Rückweg dokumentieren</h2><p class="small muted">Dieser Vermerk ändert keine Anbietereinstellung. Abnahme und Rückweg erst nach dem tatsächlichen Test bestätigen.</p><form id="forwarding-record-form"><label class="field">Bisherige Einstellungen und Wiederherstellung<textarea name="previousSettings" required maxlength="4000">${esc(checks?.previousSettings || "")}</textarea></label><label class="field">Vereinbarte Einrichtung und Prüfergebnis<textarea name="instructions" required maxlength="4000">${esc(checks?.instructions || "")}</textarea></label><label class="check"><input type="checkbox" name="accepted" ${checks?.acceptanceAt ? "checked" : ""}>Annahme und Weiterleitung über die Geschäftsnummer erfolgreich geprüft</label><label class="check"><input type="checkbox" name="rollbackTested" ${checks?.rollbackAt ? "checked" : ""}>Bisherige Telefonbehandlung erfolgreich wiederhergestellt und geprüft</label><button class="btn secondary compact" type="submit">Anschlussvermerk speichern</button><p class="form-status" id="forwarding-record-status" role="status"></p></form></section>`;
 }
 function settingsView() {
-  return `${heading("Alles an seinem Platz.", "Kontozugang, Verbindungen und die nächsten Schritte.")}<div class="grid-2"><section class="card"><h2>Ihr Betriebskonto</h2><div class="settings-row"><div><h3>Inhabernummer</h3><p>${esc(session.user.phone)}</p></div><span class="tag ${state.business.phoneVerified?"green":"amber"}">${state.business.phoneVerified?"Nummernzugriff bestätigt":"Nummernzugriff noch unbestätigt"}</span></div><div class="settings-row"><div><h3>Geschützter Zugang</h3><p>Passwort und zeitlich begrenzte Sitzung.</p></div>${icon("shield")}</div><div class="settings-row"><div><h3>Wissensfreigabe</h3><p>Entwurf und freigegebener Stand getrennt.</p></div><span class="tag ${state.profile.approved ? "green" : "amber"}">${state.profile.approved ? "Freigegeben" : "Entwurf"}</span></div><p class="small muted">WhatsApp bestätigt den Nummernzugriff über einen einmaligen Code. Eine Anmeldung nur mit bekannter Telefonnummer ist ausgeschlossen.</p></section><section class="card"><h2>Verbindungen</h2>${integrationRows()}<div class="notice small">Diese Entwicklungsversion kauft keine Nummern, ändert keine Anbieter-Konfiguration und sendet keine Nachrichten.</div></section><section class="card"><h2>Was Ihr Empfang speichert</h2><p class="small muted">Betriebswissen, kurze Gesprächszusammenfassungen und Rückrufanfragen. Keine dauerhaften Gesprächsaufnahmen oder vollständigen Telefontranskripte.</p><p class="small muted">Kundendaten bleiben dem Betrieb zugeordnet. Inhaberassistenz und Anruferdialoge sind getrennt.</p><button class="btn secondary compact" id="assistant-preview">Gesprächsregeln ansehen ${icon("book")}</button></section><section class="card"><h2>Vor dem echten Anschluss</h2><p class="small muted">Benötigt werden eine zugeordnete KI-Zielnummer, stabile signaturgeprüfte Webhooks, ein offizieller WhatsApp-Sender, Einwilligungen und freigegebene Nachrichtenvorlagen. Ein externer Kalender ist optional.</p><a class="btn secondary compact" href="#forwarding">Rufumleitung vorbereiten ${icon("forward")}</a></section></div>`;
+  return `${heading("Alles an seinem Platz.", "Kontozugang, Verbindungen und die nächsten Schritte.")}<div class="grid-2"><section class="card"><h2>Ihr Betriebskonto</h2><div class="settings-row"><div><h3>Inhabernummer</h3><p>${esc(state.business.phone || session.user.phone)}</p></div><span class="tag ${state.business.phoneVerified ? "green" : "amber"}">${state.business.phoneVerified ? "Nummernzugriff bestätigt" : "Nummernzugriff noch unbestätigt"}</span></div><div class="settings-row"><div><h3>Geschützter Zugang</h3><p>Passwort und zeitlich begrenzte Sitzung.</p></div>${icon("shield")}</div><div class="settings-row"><div><h3>Wissensfreigabe</h3><p>Entwurf und freigegebener Stand getrennt.</p></div><span class="tag ${state.profile.approved ? "green" : "amber"}">${state.profile.approved ? "Freigegeben" : "Entwurf"}</span></div><p class="small muted">WhatsApp bestätigt den Nummernzugriff über einen einmaligen Code. Eine Anmeldung nur mit bekannter Telefonnummer ist ausgeschlossen.</p></section><section class="card"><h2>Verbindungen</h2>${integrationRows()}<div class="notice small">Eine Nummernzuordnung bestätigt keine Anbieter-Verbindung. Der Betreiber prüft Telefonie und Zustellungen gesondert.</div></section><section class="card"><h2>Was Ihr Empfang speichert</h2><p class="small muted">Betriebswissen, kurze Gesprächszusammenfassungen und Rückrufanfragen. Keine dauerhaften Gesprächsaufnahmen oder vollständigen Telefontranskripte.</p><p class="small muted">Kundendaten bleiben dem Betrieb zugeordnet. Inhaberassistenz und Anruferdialoge sind getrennt.</p><button class="btn secondary compact" id="assistant-preview">Gesprächsregeln ansehen ${icon("book")}</button></section><section class="card"><h2>Vor dem echten Anschluss</h2><p class="small muted">Benötigt werden eine zugeordnete KI-Zielnummer, stabile signaturgeprüfte Webhooks, ein offizieller WhatsApp-Sender, Einwilligungen und freigegebene Nachrichtenvorlagen. Ein externer Kalender ist optional.</p><a class="btn secondary compact" href="#forwarding">Rufumleitung vorbereiten ${icon("forward")}</a></section></div>`;
 }
 function modal(title, html) {
   const d = $("#modal");
@@ -651,6 +909,28 @@ function bindPage() {
   }
   if (page === "whatsapp") bindWhatsapp();
   if (page === "forwarding") {
+    $("#forwarding-record-form")?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        const values = Object.fromEntries(new FormData(event.target));
+        await api(
+          `/api/operator/businesses/${selectedBusiness}/forwarding`,
+          {
+            previousSettings: values.previousSettings,
+            instructions: values.instructions,
+            accepted: values.accepted === "on",
+            rollbackTested: values.rollbackTested === "on",
+          },
+          "PUT",
+        );
+        await refresh();
+        toast(
+          "Anschlussvermerk gespeichert. Keine Anbietereinstellung geändert.",
+        );
+      } catch (error) {
+        $("#forwarding-record-status").textContent = error.message;
+      }
+    });
     $("#provider").onchange = (e) => {
       const p = providers[e.target.value];
       $("#provider-guide").innerHTML = p
@@ -705,26 +985,6 @@ function callbackAction(id, status) {
   };
 }
 function bindProfile() {
-  $("#interview-consent").onchange = (e) =>
-    ($("#request-interview").disabled =
-      !e.target.checked || Boolean(state.onboardingCalls?.length));
-  $("#request-interview").onclick = async () => {
-    try {
-      const r = await api("/api/onboarding-call", {
-        consent: true,
-        idempotencyKey: key(),
-      });
-      state.onboardingCalls = [r, ...(state.onboardingCalls || [])];
-      $("#request-interview").textContent = "Bereits vorgemerkt";
-      $("#interview-status").textContent =
-        r.detail || "Einrichtungsanruf vorgemerkt. Kein Anruf gestartet.";
-      $("#request-interview").disabled = true;
-      toast("Einrichtungsanruf vorgemerkt. Es wurde kein Anruf gestartet.");
-    } catch (e) {
-      $("#interview-status").textContent = e.message;
-    }
-  };
-
   document.querySelectorAll("[data-profile-tab]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -913,7 +1173,7 @@ async function transcribe() {
   $("#transcribe").disabled = true;
   $("#audio-status").textContent = "Aufnahme wird transkribiert …";
   try {
-    const r = await fetch("/api/voice/transcribe", {
+    const r = await fetch(businessPath("/api/voice/transcribe"), {
       method: "POST",
       headers: {
         "Content-Type": recordedBlob.type,
@@ -1140,7 +1400,7 @@ function bindWhatsapp() {
     try {
       const r = await api("/api/whatsapp/link", {});
       $("#link-result").innerHTML =
-        `<div class="copy-code">${esc(r.code)}</div><p class="small muted">Einmalig und zeitlich begrenzt. Nur an den später eingerichteten offiziellen WhatsApp-Sender senden. Nicht an Kunden weitergeben.</p>`;
+        `<div class="copy-code">${esc(r.code)}</div><p class="small muted">Einmalig und zeitlich begrenzt. Senden Sie nur in WhatsApp an den vom Betreiber bestätigten Sender: Verbinden CODE. Nicht an Kunden weitergeben.</p>`;
     } catch (e) {
       toast(e.message);
     }
@@ -1161,7 +1421,7 @@ function deliveryRows() {
         .slice(0, 6)
         .map(
           (item) =>
-            `<div class="booking-row"><span class="tag ${["failed", "undelivered"].includes(item.state) ? "amber" : "grey"}">${esc({ blocked: "Gesperrt", queued: "Angenommen", sent: "Versendet", delivered: "Zugestellt", read: "Gelesen", failed: "Fehlgeschlagen", undelivered: "Nicht zugestellt" }[item.state] || "Offen")}</span><h3>${esc(names[item.kind] || "Zustellauftrag")}</h3><p>${esc(item.detail)}</p></div>`,
+            `<div class="booking-row"><span class="tag ${["failed", "undelivered"].includes(item.state) ? "amber" : "grey"}">${esc({ blocked: "Gesperrt", pending: "Ausstehend", retry: "Wiederholung geplant", sending: "Wird übertragen", uncertain: "Annahme unklar", accepted: "Vom Anbieter angenommen", queued: "Beim Anbieter eingereiht", sent: "Versendet", delivered: "Zugestellt", read: "Gelesen", failed: "Fehlgeschlagen", undelivered: "Nicht zugestellt" }[item.state] || "Offen")}</span><h3>${esc(names[item.kind] || "Zustellauftrag")}</h3><p>${esc(item.detail)}</p></div>`,
         )
         .join("")
     : '<p class="small muted">Noch keine Zustellaufträge.</p>';

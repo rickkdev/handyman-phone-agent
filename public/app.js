@@ -1,0 +1,1168 @@
+const $ = (s, root = document) => root.querySelector(s);
+const esc = (v) =>
+  String(v ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const paths = {
+  home: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  phone:
+    '<path d="M7 3H4a1 1 0 0 0-1 1c0 9.4 7.6 17 17 17a1 1 0 0 0 1-1v-3l-5-2-2 2a14 14 0 0 1-7-7l2-2-2-5Z"/>',
+  calendar:
+    '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18m-13 4h2m4 0h2m-8 3h2"/>',
+  book: '<path d="M12 5C8 2 4 3 2 4v15c3-1 6-1 10 2 4-3 7-3 10-2V4c-2-1-6-2-10 1Zm0 0v16"/>',
+  chat: '<path d="M21 11a9 9 0 0 1-9 9 10 10 0 0 1-4-1l-6 2 2-6a9 9 0 1 1 17-4Z"/><path d="M8 11h8m-8 4h5"/>',
+  arrow: '<path d="M5 12h14m-5-5 5 5-5 5"/>',
+  forward: '<path d="M4 20v-6a6 6 0 0 1 6-6h10m-5-5 5 5-5 5"/>',
+  settings:
+    '<circle cx="12" cy="12" r="3"/><path d="m9 3-1 3-3 1-2 3 2 2-1 4 3 1 2 4h4l2-3 4-1 1-4-2-2 1-4-3-1-2-3H9Z"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  mic: '<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/>',
+  shield:
+    '<path d="m12 2 9 4v6c0 5-9 10-9 10S3 17 3 12V6l9-4Z"/><path d="m8 12 3 3 5-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  logout: '<path d="M9 3H4v18h5m5-5 4-4-4-4m-6 4h12"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  chevron: '<path d="m9 5 7 7-7 7"/>',
+  left: '<path d="m15 5-7 7 7 7"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4 20-7ZM11 13 22 2"/>',
+};
+const icon = (n) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[n] || paths.check}</svg>`;
+const brand =
+  '<a class="brand" href="#overview"><img src="/icon.svg" alt="">Werkannahme</a>';
+let session,
+  state,
+  page = location.hash.slice(1) || "overview",
+  authMode = "register",
+  profileTab = "form",
+  selectedSlot = null,
+  slots = [],
+  recorder,
+  stream,
+  recordedBlob;
+let audioGeneration = 0,
+  audioUrl = null;
+let calendarDate = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Europe/Berlin",
+  }).format(new Date()),
+  weekOffset = 0;
+const fields = {
+  name: "Betriebsname",
+  services: "Leistungen",
+  serviceArea: "Einsatzgebiet",
+  openingHours: "Öffnungszeiten",
+  phone: "Geschäftsnummer",
+  email: "E-Mail-Adresse",
+  faqs: "Häufige Fragen und Antworten",
+  appointmentRules: "Regeln für Termine und Rückrufe",
+  escalationRules: "Dringende Anliegen und Eskalation",
+  unknownAnswer: "Umgang mit unbekannten Antworten",
+  timezone: "Zeitzone",
+};
+const example = {
+  name: "Meisterbetrieb Bergmann",
+  services: "Sanitär, Heizung, Wartung und kleine Reparaturen",
+  serviceArea: "München und 20 km Umgebung",
+  openingHours: "Montag bis Freitag, 08:00 bis 17:00 Uhr",
+  phone: "+498955501234",
+  email: "hallo@example.invalid",
+  faqs: "Kostenvoranschlag: Nach einem klärenden Rückruf. Keine pauschalen Preise am Telefon.",
+  appointmentRules:
+    "Nur Rückrufanfragen aufnehmen. Keine Arbeitstermine oder Auftragsdauer zusagen. Rückruffenster sind 30 Minuten lang. Das ist keine zugesagte Gesprächs- oder Arbeitsdauer.",
+  escalationRules:
+    "Bei unmittelbarer Gefahr an 112 verweisen. Beschwerden zur Prüfung an den Inhaber geben.",
+  unknownAnswer:
+    "Keine verlässliche Information vorhanden. Anliegen aufnehmen und Rückruf durch den Betrieb anbieten.",
+  timezone: "Europe/Berlin",
+  calendarHours: { days: [1, 2, 3, 4, 5], start: "08:00", end: "17:00" },
+};
+const tz = () =>
+  state?.profile?.approved?.timezone ||
+  state?.profile?.draft?.timezone ||
+  "Europe/Berlin";
+const dateKey = (d) =>
+  new Intl.DateTimeFormat("sv-SE", { timeZone: tz() }).format(d);
+const time = (iso) =>
+  iso
+    ? new Intl.DateTimeFormat("de-DE", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: tz(),
+      }).format(new Date(iso))
+    : "";
+const dayLabel = (iso) =>
+  iso
+    ? new Intl.DateTimeFormat("de-DE", {
+        day: "numeric",
+        month: "short",
+        timeZone: tz(),
+      }).format(new Date(iso))
+    : "";
+const key = () => crypto.randomUUID();
+const badge = (s) =>
+  `<span class="tag ${s === "confirmed" ? "green" : s === "requested" ? "amber" : "grey"}">${esc({ requested: "Vorläufig angefragt", confirmed: "Rückruf bestätigt", cancelled: "Storniert" }[s] || s)}</span>`;
+function toast(m) {
+  $("#toast").textContent = m;
+  $("#toast").classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => $("#toast").classList.remove("show"), 4500);
+}
+async function api(path, body, method) {
+  const csrfAtStart = session?.csrfToken;
+  const r = await fetch(path, {
+    method: method || (body ? "POST" : "GET"),
+    headers: {
+      "Content-Type": "application/json",
+      ...(session?.csrfToken ? { "X-CSRF-Token": session.csrfToken } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const d = await r.json();
+  if (
+    csrfAtStart !== session?.csrfToken &&
+    !path.startsWith("/api/auth") &&
+    path !== "/api/session"
+  )
+    throw Error("Die Sitzung hat sich geändert. Bitte erneut anmelden.");
+  if (!r.ok) throw Error(d.error || "Die Anfrage ist fehlgeschlagen.");
+  return d;
+}
+async function refresh() {
+  const owner = session?.user?.id;
+  const next = await api("/api/state");
+  if (owner !== session?.user?.id) return;
+  state = next;
+  render();
+}
+async function init() {
+  try {
+    session = await api("/api/session");
+    if (session.user) await refresh();
+    else renderAuth();
+  } catch (e) {
+    $("#app").innerHTML =
+      `<div class="empty"><h1>Verbindung unterbrochen</h1><p>${esc(e.message)}</p><a class="btn" href="/">Erneut versuchen</a></div>`;
+  }
+}
+window.addEventListener("hashchange", () => {
+  clearAudio();
+  page = location.hash.slice(1) || "overview";
+  selectedSlot = null;
+  if (session?.user) render();
+});
+function navigate(next) {
+  if (page === next) render();
+  else location.hash = next;
+}
+function heading(t, s, a = "") {
+  return `<div class="page-head"><div><h1>${t}</h1><p>${s}</p></div>${a}</div>`;
+}
+function empty(t, d, i = "phone", a = "") {
+  return `<div class="empty">${icon(i)}<h3>${t}</h3><p>${d}</p>${a}</div>`;
+}
+function renderAuth() {
+  $("#app").innerHTML =
+    `<div class="auth-layout"><aside class="auth-story">${brand}<div class="auth-copy"><div class="eyebrow">Für Handwerk und Service</div><h1>Sie machen<br>Ihr Handwerk.<br><em>Wir gehen ran.</em></h1><p>Ihr KI-Telefonempfang nimmt Anliegen auf, beantwortet Fragen und bereitet Rückrufe vor. Sie behalten den Überblick.</p><div class="call-example"><div class="actions small" style="justify-content:space-between"><span>So könnte Ihr Empfang klingen</span>${icon("phone")}</div><div class="wave">${[8, 14, 9, 25, 17, 30, 12, 22, 14, 8, 19, 27, 15, 24, 10, 18, 8, 14, 23, 11, 16, 7].map((h) => `<i style="--h:${h}px"></i>`).join("")}</div><p class="small" style="margin:12px 0 0;color:#d0dccb">„Bergmann, Lisa hier. Ich bin eine KI. Worum geht’s?“</p><small style="font-size:9px;color:#91ac92">Textbeispiel · keine laufende Verbindung</small></div></div><div class="auth-foot"><span>Ihre Nummer bleibt Ihre Nummer.</span><span>Ein Betrieb. Ein gemeinsames Wissen.</span></div></aside><main class="auth-main" id="content"><div class="auth-box"><div class="eyebrow">Willkommen bei Werkannahme</div><h2>Mehr Zeit für Ihre Arbeit.</h2><p class="muted small">Richten Sie Ihren Empfang in Ihrem eigenen Tempo ein.</p><div class="auth-tabs" role="tablist" aria-label="Kontozugang"><button role="tab" aria-selected="${authMode === "register"}" class="${authMode === "register" ? "active" : ""}" data-auth="register">Konto erstellen</button><button role="tab" aria-selected="${authMode === "login"}" class="${authMode === "login" ? "active" : ""}" data-auth="login">Anmelden</button></div><form id="auth-form">${authMode === "register" ? '<label class="field">Wie heißt Ihr Betrieb?<input name="businessName" placeholder="z. B. Meisterbetrieb Bergmann" required maxlength="120" autocomplete="organization"></label>' : ""}<label class="field">Ihre Inhaber-Mobilnummer<input name="phone" type="tel" placeholder="+491701234567" required autocomplete="tel"><span class="hint">Internationales Format, z. B. +491701234567.</span></label><label class="field">Passwort<input name="password" type="password" placeholder="Mindestens 12 Zeichen" required minlength="12" autocomplete="${authMode === "register" ? "new-password" : "current-password"}"></label><div id="auth-error" role="alert"></div><button class="btn" type="submit">${authMode === "register" ? "Betrieb einrichten" : "Anmelden"}${icon("arrow")}</button></form><p class="privacy-note">Lokale Entwicklungsversion. Ihre Mobilnummer allein erlaubt keinen Zugang. Eine telefonische Verifizierung ist noch nicht angebunden. Es werden keine SMS verschickt.</p><div class="notice small">Telefonie und WhatsApp werden erst nach Einrichtung und Freigabe verbunden. Sie können den Ablauf lokal testen.</div></div></main></div>`;
+  document.querySelectorAll("[data-auth]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        authMode = b.dataset.auth;
+        renderAuth();
+      }),
+  );
+  $("#auth-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const b = $("button[type=submit]", e.target);
+    b.disabled = true;
+    try {
+      await api(
+        "/api/auth/" + authMode,
+        Object.fromEntries(new FormData(e.target)),
+      );
+      session = await api("/api/session");
+      page = "overview";
+      location.hash = "overview";
+      await refresh();
+    } catch (e) {
+      $("#auth-error").innerHTML = `<p class="error">${esc(e.message)}</p>`;
+    } finally {
+      b.disabled = false;
+    }
+  };
+}
+const navItems = [
+  ["overview", "home", "Übersicht"],
+  ["calls", "phone", "Anrufe"],
+  ["calendar", "calendar", "Rückrufkalender"],
+  ["profile", "book", "Betriebswissen"],
+  ["whatsapp", "chat", "WhatsApp"],
+  ["forwarding", "forward", "Rufumleitung"],
+];
+function render() {
+  if (!state) return;
+  const name =
+    state.profile.draft.name || session.user.businessName || "Ihr Betrieb";
+  const pending = state.callbacks.filter(
+    (x) => x.status === "requested",
+  ).length;
+  $("#app").innerHTML =
+    `<div class="shell"><aside class="sidebar" id="sidebar">${brand}<div class="business-switch"><div class="avatar">${esc(name.slice(0, 2).toUpperCase())}</div><div><strong>${esc(name)}</strong><small>Ihr Betriebsbereich</small></div></div><div class="nav-label">ARBEITSPLATZ</div><nav class="nav" aria-label="Hauptnavigation">${navItems.map(([id, i, label]) => `<a href="#${id}" ${page === id ? 'aria-current="page"' : ""} class="${page === id ? "active" : ""}">${icon(i)}${label}${id === "calendar" && pending ? `<span class="count">${pending}</span>` : ""}</a>`).join("")}</nav><div class="sidebar-foot"><nav class="nav"><a href="#settings" class="${page === "settings" ? "active" : ""}">${icon("settings")}Einstellungen</a></nav><div class="sidebar-help"><h3>Ein guter Empfang beginnt hier.</h3><p>Hinterlegen Sie, was Ihr Betrieb kann und wann Sie zurückrufen.</p><a class="btn secondary compact" href="#profile">Betriebswissen pflegen ${icon("arrow")}</a></div><div class="owner"><div class="avatar">IN</div><div><strong>Inhaberkonto</strong><small>Mit Passwort geschützt</small></div><button class="icon-btn" id="logout" aria-label="Abmelden">${icon("logout")}</button></div></div></aside><div class="workspace"><header class="topbar"><button class="icon-btn mobile-menu" id="mobile-menu" aria-label="Menü öffnen">${icon("menu")}</button><div class="breadcrumb"><span>Mein Betrieb</span><span>/</span><strong>${esc(navItems.find((x) => x[0] === page)?.[2] || "Einstellungen")}</strong></div><div class="topbar-actions"><span>Geschützter Betriebsbereich</span><span class="tag grey"><span class="dot"></span>Lokale Vorschau</span></div></header><main class="main" id="content" tabindex="-1">${view()}<footer class="footer"><span>Werkannahme · Freiraum fürs Handwerk</span><span>Telefonie & WhatsApp noch nicht verbunden</span></footer></main></div></div>`;
+  $("#logout").onclick = async () => {
+    clearAudio();
+    await api("/api/auth/logout", {});
+    session = null;
+    state = null;
+    renderAuth();
+  };
+  $("#mobile-menu").onclick = (e) => {
+    e.stopPropagation();
+    $("#sidebar").classList.toggle("open");
+  };
+  document.onclick = (e) => {
+    if (!e.target.closest("#sidebar") && !e.target.closest("#mobile-menu"))
+      $("#sidebar")?.classList.remove("open");
+  };
+  bindPage();
+}
+function view() {
+  switch (page) {
+    case "calls":
+      return callsView();
+    case "profile":
+      return profileView();
+    case "calendar":
+      return calendarView();
+    case "whatsapp":
+      return whatsappView();
+    case "forwarding":
+      return forwardingView();
+    case "settings":
+      return settingsView();
+    default:
+      return overviewView();
+  }
+}
+function overviewView() {
+  const approved = state.profile.approved,
+    pending = state.callbacks.filter((c) => c.status === "requested"),
+    confirmed = state.callbacks.filter((c) => c.status === "confirmed");
+  return `<div class="date-label">${esc(new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()))}</div>${heading("Alles Wichtige. Gut im Blick.", "Ihr Empfang, Ihre Anrufe und die nächsten Rückrufe.", '<button class="btn secondary" data-reception>' + icon("phone") + "Empfang testen</button>")}<div class="welcome"><div><span class="eyebrow">${approved ? "Ihr Empfang ist vorbereitet" : "Ihr neuer Mitarbeiter am Telefon"}</span><h2>${approved ? "Ihr Wissen sitzt. Der Anschluss fehlt noch." : "Immer ein offenes Ohr für Ihre Kunden."}</h2><p>${approved ? "Der freigegebene Wissensstand ist im lokalen Test aktiv. Als Nächstes bereiten Sie Ihre Rufumleitung und WhatsApp-Verbindung vor." : "Erzählen Sie uns von Ihrem Betrieb. Ihr Empfang nutzt nur Informationen, die Sie geprüft und freigegeben haben."}</p><a class="btn" href="#${approved ? "forwarding" : "profile"}">${approved ? "Anschluss vorbereiten" : "Betrieb kennenlernen"}${icon("arrow")}</a></div><div class="welcome-art" aria-hidden="true"><div class="phone-tile">${icon("phone")}</div><div class="art-check">${icon("check")}</div></div></div><div class="stats">${[
+    [
+      "Erfasste Gespräche",
+      state.calls.length,
+      "phone",
+      "Inklusive gekennzeichneter Tests",
+    ],
+    ["Rückrufanfragen", pending.length, "clock", "Warten auf Ihre Bestätigung"],
+    [
+      "Bestätigte Rückrufe",
+      confirmed.length,
+      "calendar",
+      "Keine Arbeitstermine",
+    ],
+    [
+      "Betriebswissen",
+      approved ? "Freigegeben" : "Entwurf",
+      "book",
+      approved
+        ? "Für lokale Empfangstests aktiv"
+        : "Wird erst nach Ihrer Prüfung aktiv",
+    ],
+  ]
+    .map(
+      ([label, n, i, note]) =>
+        `<div class="card stat"><div class="stat-top">${label}${icon(i)}</div><strong ${typeof n === "string" ? 'style="font-size:23px;margin-top:19px"' : ""}>${n}</strong><small>${note}</small></div>`,
+    )
+    .join(
+      "",
+    )}</div><div class="dashboard-grid"><div class="stack"><section class="card"><div class="card-head"><div><h2>Die letzten Anrufe</h2><p>Das Anliegen bleibt. Sie können weiterarbeiten.</p></div><a class="btn ghost compact" href="#calls">Alle ansehen ${icon("arrow")}</a></div>${callRows(state.calls.slice(0, 4))}</section><section class="card"><div class="card-head"><div><h2>Als Nächstes zurückrufen</h2><p>Bestätigte und vorläufige Rückruffenster.</p></div><a href="#calendar" class="btn ghost compact">Kalender ${icon("arrow")}</a></div>${
+    state.callbacks
+      .filter((c) => c.status !== "cancelled")
+      .slice(0, 3)
+      .map(bookingRow)
+      .join("") ||
+    empty(
+      "Noch nichts auf dem Zettel",
+      "Neue Rückrufanfragen erscheinen hier.",
+      "calendar",
+    )
+  }</section></div><div class="stack"><section class="card"><div class="card-head"><div><h2>Ihr Empfang wird startklar</h2><p>Schritt für Schritt zu weniger Unterbrechungen.</p></div><span class="tag green">${approved ? 1 : 0} / 3</span></div>${[
+    [
+      !!approved,
+      "Betrieb kennenlernen",
+      "Leistungen, Zeiten und Antworten freigeben.",
+      "profile",
+    ],
+    [
+      false,
+      "Rufumleitung vorbereiten",
+      "Ihre Nummer bleibt. Ihr Telefon klingelt zuerst.",
+      "forwarding",
+    ],
+    [
+      false,
+      "WhatsApp verbinden",
+      "Ihren Empfang von unterwegs verwalten.",
+      "whatsapp",
+    ],
+  ]
+    .map(
+      ([done, t, d, dest], i) =>
+        `<div class="step ${done ? "done" : ""}"><span class="step-num">${done ? icon("check") : i + 1}</span><div><strong>${t}</strong><p>${d}</p><a href="#${dest}" class="btn secondary compact">${done ? "Ansehen" : "Einrichten"} ${icon("arrow")}</a></div></div>`,
+    )
+    .join(
+      "",
+    )}</section><section class="card"><h2>Ihre Verbindungen</h2>${integrationRows()}</section></div></div>`;
+}
+function integrationRows() {
+  return [
+    ["phone", "Telefonempfang", "Keine KI-Zielnummer zugewiesen"],
+    ["chat", "WhatsApp Business", "Offizielle Verbindung ausstehend"],
+    ["calendar", "Externer Kalender", "Interner Kalender ist verfügbar"],
+  ]
+    .map(
+      ([i, t, n]) =>
+        `<div class="integration-row"><div class="integration-mark">${icon(i)}</div><div><strong>${t}</strong><p>${n}</p></div><span class="tag grey">Nicht verbunden</span></div>`,
+    )
+    .join("");
+}
+function callRows(calls) {
+  return calls.length
+    ? `<div class="row-list">${calls.map((c) => `<button class="call-row" data-call="${esc(c.id)}"><div class="call-icon">${icon("phone")}</div><div class="call-info"><strong>${esc(c.callerName || "Anrufer")}</strong><p>${esc(c.summary || c.question || "Gespräch erfasst")}</p></div><div class="call-meta"><span>${esc(dayLabel(c.createdAt))} · ${esc(time(c.createdAt))}</span><span class="tag grey">${c.simulated || c.source === "simulation" ? "Simulierter Anruf" : "Gespräch"}</span></div>${icon("chevron")}</button>`).join("")}</div>`
+    : empty(
+        "Hier wartet kein Kunde vergeblich",
+        "Testen Sie Ihren Empfang mit einer lokalen Anfrage.",
+        "phone",
+        '<button class="btn secondary" data-reception>Ersten Empfangstest starten</button>',
+      );
+}
+function callsView() {
+  return `${heading("Anrufe mit Überblick.", "Jedes Anliegen an einem Ort. Ohne gespeicherte Gesprächsaufnahme.", '<button class="btn" data-reception>' + icon("plus") + "Empfang testen</button>")}<div class="notice" style="margin-bottom:23px">Lokale Empfangstests sind als Simulation gekennzeichnet. Es werden keine echten Anrufe aufgebaut. Der Empfang antwortet ausschließlich aus Ihrem freigegebenen Profil.</div><section class="card"><div class="card-head"><div><h2>Gesprächsübersicht</h2><p>${state.calls.length} gespeicherte Gespräche</p></div></div>${callRows(state.calls)}</section>`;
+}
+function field(k, v, area = false) {
+  return `<label class="field ${area ? "span-2" : ""}">${fields[k]}${area ? `<textarea name="${k}" maxlength="10000">${esc(v)}</textarea>` : `<input name="${k}" value="${esc(v)}" ${k === "email" ? 'type="email"' : k === "phone" ? 'type="tel"' : ""} maxlength="500">`}</label>`;
+}
+function profileView() {
+  const p = state.profile.draft;
+  return `${heading("Ihr Betrieb. Sein Wissen.", "Eine gemeinsame Grundlage für Web, WhatsApp und Telefon.")}<div class="profile-layout"><div class="stack"><section class="card"><div class="card-head"><div><h2>Erzählen Sie von Ihrem Betrieb</h2><p>Schreiben, sprechen oder Schritt für Schritt ausfüllen.</p></div><span class="tag amber">Entwurf · Version ${state.profile.version}</span></div><div class="profile-source-tabs" role="tablist" aria-label="Informationen erfassen">${[
+    ["form", "Geführtes Formular"],
+    ["text", "In eigenen Worten"],
+    ["voice", "Sprachnotiz"],
+  ]
+    .map(
+      ([id, label]) =>
+        `<button role="tab" aria-selected="${profileTab === id}" data-profile-tab="${id}" class="${profileTab === id ? "active" : ""}">${label}</button>`,
+    )
+    .join(
+      "",
+    )}</div>${profileTab === "form" ? profileForm(p) : profileTab === "text" ? '<form id="extract-form"><label class="field">Was sollte Ihr Empfang wissen?<textarea name="text" style="min-height:220px" placeholder="Leistungen: Sanitär und Heizung" required></textarea><span class="hint">Die lokale Extraktion erkennt Feldnamen, z. B. „Leistungen: Sanitär und Heizung“. Freie Angaben, die nicht zugeordnet werden, werden zur Klärung angezeigt.</span></label><label class="check"><input id="ai-consent" type="checkbox">Ich willige ein, diesen Text und den bisherigen Profilentwurf zur KI-Auswertung an Vapi zu übertragen. Ohne Zustimmung bleibt die Auswertung lokal und regelbasiert.</label><button class="btn" type="submit">Als Entwurf übernehmen ' + icon("arrow") + '</button><div class="form-status" id="extract-status"></div></form>' : voicePanel()}<hr class="divider"><button class="btn ghost compact" id="example-profile">Beispieldaten ins Formular laden</button><p class="small muted" style="margin:9px 0 0">Beispieldaten sind fiktiv. Erst Speichern und Freigeben aktiviert sie.</p></section><section class="card"><div class="guide-step"><div class="step-num">${icon("phone")}</div><div><h2>Lieber am Telefon erzählen?</h2><p class="small muted">Ein Einrichtungsanruf darf erst nach Ihrer ausdrücklichen Einwilligung stattfinden. Die Anrufintegration ist noch nicht eingerichtet.</p><label class="check"><input type="checkbox" id="interview-consent">Ich wünsche einen einmaligen KI-Anruf zur Betriebserfassung und willige darin ein.</label><button class="btn secondary" id="request-interview" disabled>${state.onboardingCalls?.length ? "Bereits vorgemerkt" : "Einrichtungsanruf vormerken"}</button><p class="small muted" id="interview-status" role="status" style="margin:10px 0 0">${esc(state.onboardingCalls?.[0]?.detail || "Nur eine Vormerkung. Es wird kein Anruf gestartet. Die Verbindung und die konkrete Anruffreigabe fehlen noch.")}</p></div></div></section></div><aside class="profile-sidebar stack"><section class="card"><div class="card-head"><h2>Prüfen & freigeben</h2>${icon("shield")}</div><p class="small muted">Änderungen bleiben Entwurf. Ihr Empfang nutzt weiter den zuletzt freigegebenen Stand.</p>${state.profile.gaps.length ? `<div class="notice amber">Bitte ergänzen oder klären<ul class="gaps">${state.profile.gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : '<div class="notice">Alle Pflichtangaben sind vorhanden. Prüfen Sie Inhalt und Rückrufzeiten.</div>'}<label class="check"><input id="approve-check" type="checkbox">Ich habe den gespeicherten Entwurf geprüft. Der Empfang darf diese Informationen verwenden.</label><button class="btn" id="approve-profile" style="width:100%" disabled>Gespeicherten Entwurf freigeben ${icon("check")}</button><div id="profile-status" class="form-status" role="status"></div></section><section class="card"><h2>Aktuell im Empfang</h2>${state.profile.approved ? `<span class="tag green">Freigegebener Wissensstand</span><dl class="profile-summary">${["name", "services", "openingHours", "serviceArea", "unknownAnswer"].map((k) => `<dt>${fields[k]}</dt><dd>${esc(state.profile.approved[k])}</dd>`).join("")}</dl>` : '<p class="small muted">Noch kein freigegebenes Betriebswissen. Ein Empfangstest ist erst nach der Freigabe möglich.</p>'}</section></aside></div>`;
+}
+function profileForm(p) {
+  return `<form id="profile-form"><div class="section-title">Ihr Betrieb</div><div class="form-grid">${["name", "phone", "email", "serviceArea", "services", "openingHours"].map((k) => field(k, p[k], ["services", "openingHours"].includes(k))).join("")}</div><div class="section-title" style="margin-top:12px">Antworten & Grenzen</div>${["faqs", "appointmentRules", "escalationRules", "unknownAnswer"].map((k) => field(k, p[k], true)).join("")}<div class="section-title">Interner Rückrufkalender</div><p class="small muted">Diese Regeln bestimmen freie Rückruffenster. Sie dürfen von Ihren allgemeinen Öffnungszeiten abweichen.</p><div class="form-grid"><label class="field">Zeitzone<select name="timezone">${[...new Set([p.timezone, "Europe/Berlin", "Europe/Vienna", "Europe/Zurich", "UTC", "America/New_York"])].map((t) => `<option ${p.timezone === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><fieldset class="field weekday-field"><legend>Rückruftage</legend><div class="weekday-picks">${[
+    [1, "Mo"],
+    [2, "Di"],
+    [3, "Mi"],
+    [4, "Do"],
+    [5, "Fr"],
+    [6, "Sa"],
+    [0, "So"],
+  ]
+    .map(
+      ([day, label]) =>
+        `<label><input type="checkbox" name="calendarDay" value="${day}" ${p.calendarHours.days.includes(day) ? "checked" : ""}>${label}</label>`,
+    )
+    .join(
+      "",
+    )}</div></fieldset><label class="field">Rückrufe ab<input type="time" name="calendarStart" value="${esc(p.calendarHours.start)}" required></label><label class="field">Rückrufe bis<input type="time" name="calendarEnd" value="${esc(p.calendarHours.end)}" required></label></div><button class="btn" type="submit">Entwurf speichern ${icon("check")}</button><div class="form-status" id="save-status" role="status"></div></form>`;
+}
+function voicePanel() {
+  return `<p class="small muted">Erzählen Sie, was Sie anbieten, wo Sie arbeiten und wie Ihr Empfang mit Anfragen umgehen soll. Ihre Notiz wird zunächst nur in diesem Browser aufgenommen.</p><div class="record-area"><button class="record-button" id="record" aria-label="Sprachnotiz aufnehmen">${icon("mic")}</button><strong id="record-label" class="small">Tippen und von Ihrem Betrieb erzählen</strong><p>Maximal 2 Minuten · Mikrofonfreigabe erforderlich</p><div id="audio-preview"></div></div><label class="check"><input type="checkbox" id="audio-consent">Ich willige ein, diese Aufnahme an ElevenLabs zur Transkription zu übertragen, um einen prüfbaren Betriebsentwurf zu erstellen.</label><button class="btn" id="transcribe" disabled>Aufnahme transkribieren ${icon("arrow")}</button><p class="form-status" id="audio-status" role="status">Erst die Freigabe überträgt Audio. Eine fehlende Anbieteranbindung wird angezeigt.</p>`;
+}
+function bookingRow(c) {
+  return `<article class="booking-row">${badge(c.status)}<h3>${esc(c.callerName || "Rückruf")}</h3><p>${esc(dayLabel(c.start))}, ${esc(time(c.start))}–${esc(time(c.end))} Uhr</p><p>${esc(c.reason)}</p><p>${esc(c.callerPhone)}</p>${c.status !== "cancelled" ? `<div class="actions">${c.status === "requested" ? `<button class="btn secondary compact" data-confirm="${esc(c.id)}">Rückruf bestätigen</button>` : ""}<button class="btn ghost compact" data-cancel="${esc(c.id)}">Stornieren</button></div>` : ""}</article>`;
+}
+function weekDates() {
+  const date = new Date(calendarDate + "T12:00:00Z");
+  date.setUTCDate(
+    date.getUTCDate() - ((date.getUTCDay() + 6) % 7) + weekOffset * 7,
+  );
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(date);
+    d.setUTCDate(d.getUTCDate() + i);
+    return d.toISOString().slice(0, 10);
+  });
+}
+function calendarView() {
+  const days = weekDates();
+  return `${heading("Zeit für einen Rückruf.", "Freie Fenster anbieten. Wünsche vormerken. Rückrufe bewusst bestätigen.", '<button class="btn secondary" id="new-block">' + icon("plus") + "Zeit blockieren</button>")}<div class="notice" style="margin-bottom:23px">Interner Kalender · ${esc(tz())}. Keine Verbindung zu Google, Microsoft oder einem anderen externen Kalender. Ein Rückruf ist kein Arbeitstermin.</div><section class="card"><div class="calendar-toolbar"><div class="actions"><button class="icon-btn" id="prev-week" aria-label="Vorherige Woche">${icon("left")}</button><strong>${esc(dayLabel(days[0] + "T12:00Z"))} – ${esc(dayLabel(days[6] + "T12:00Z"))}</strong><button class="icon-btn" id="next-week" aria-label="Nächste Woche">${icon("chevron")}</button></div><button class="btn secondary compact" id="calendar-today">Heute</button></div><div class="week-days">${days
+    .map(
+      (d) =>
+        `<button class="day ${d === dateKey(new Date()) ? "today" : ""} ${d === calendarDate ? "selected" : ""}" data-date="${d}" aria-pressed="${d === calendarDate}"><small>${esc(new Intl.DateTimeFormat("de-DE", { weekday: "short", timeZone: "UTC" }).format(new Date(d + "T12:00Z")))}</small><strong>${Number(d.slice(8))}</strong><div class="day-dots">${state.callbacks
+          .filter(
+            (c) => dateKey(new Date(c.start)) === d && c.status !== "cancelled",
+          )
+          .slice(0, 3)
+          .map(() => '<span class="dot"></span>')
+          .join("")}</div></button>`,
+    )
+    .join(
+      "",
+    )}</div><div class="legend"><span><i></i>Verfügbar</span><span><i class="provisional"></i>Vorläufige Anfrage</span><span><i class="confirmed"></i>Bestätigter Rückruf</span></div><div class="calendar-content"><div><div class="calendar-label"><h3>Freie Rückruffenster · ${esc(dayLabel(calendarDate + "T12:00Z"))}</h3><small>30-Minuten-Fenster</small></div><p class="small muted">Ein freies Fenster ist keine Reservierung. Anfragen werden bis zur Bestätigung vorläufig reserviert.</p><div id="availability" class="slots"><span class="muted small">Verfügbarkeit wird geprüft …</span></div><div class="actions" style="margin-top:18px"><button class="btn secondary compact" id="request-slot" disabled>Rückruf anfragen ${icon("plus")}</button></div></div><div><h3>Anfragen und Rückrufe</h3>${
+    state.callbacks
+      .filter((c) => dateKey(new Date(c.start)) === calendarDate)
+      .map(bookingRow)
+      .join("") ||
+    '<p class="small muted">Für diesen Tag liegen noch keine Rückrufe vor.</p>'
+  }<h3 style="margin-top:23px">Blockierte Zeiten</h3>${
+    state.blocks
+      .filter((b) => dateKey(new Date(b.start)) === calendarDate)
+      .map(
+        (b) =>
+          `<div class="booking-row"><span class="tag grey">Blockiert</span><p>${esc(time(b.start))}–${esc(time(b.end))} · ${esc(b.reason)}</p><button class="btn ghost compact" data-delete-block="${esc(b.id)}">Blockierung entfernen</button></div>`,
+      )
+      .join("") || '<p class="small muted">Keine Sperrzeiten an diesem Tag.</p>'
+  }</div></div></section>`;
+}
+function whatsappView() {
+  return `${heading("Ihr Empfang. In Ihrer Tasche.", "Betriebswissen und Rückrufe dort verwalten, wo Sie ohnehin schreiben.")}<div class="whatsapp-layout"><div class="stack"><div class="notice amber">Lokaler WhatsApp-Simulator. Diese Nachrichten verlassen die Anwendung nicht. Eine echte WhatsApp-Verbindung ist noch nicht eingerichtet.</div><section class="card chat-card"><div class="chat-head"><div class="avatar">${icon("chat")}</div><div><strong>Werkannahme · Inhaberassistenz</strong><small>Getrennt von Kundengesprächen · Simulation</small></div></div><div class="chat-messages" id="chat-messages"><div class="bubble">Hallo! Hier verwalten Sie Ihren Betrieb. Ich lege Änderungen als Entwurf an und frage vor der Freigabe nach. Was möchten Sie ändern?<small>Lokaler Assistent</small></div>${state.messages.map((m) => `<div class="bubble ${m.direction === "owner" ? "out" : ""}">${esc(m.text)}<small>${m.source === "simulation" ? "Simulation" : "Inhaberassistenz"}</small></div>`).join("")}</div><form id="whatsapp-form" class="chat-input"><textarea name="text" rows="1" aria-label="Nachricht an die Inhaberassistenz" placeholder="z. B. Rückrufe" required maxlength="10000"></textarea><button class="btn" aria-label="Simulierte Nachricht senden" type="submit">${icon("send")}</button></form></section></div><div class="stack"><section class="card"><span class="eyebrow">Erst vorschlagen, dann freigeben</span><h2>Ein gemeinsamer Wissensstand</h2><p class="small muted">Änderungen erscheinen direkt als Entwurf im Betriebswissen. Der Empfang übernimmt sie erst nach Ihrer Freigabe.</p><p class="small">Probieren Sie diese Nachrichten im Simulator.</p><button class="command" data-command="Profil: Leistungen = Sanitär, Heizung und Wärmepumpen" style="width:100%;text-align:left">Profil: Leistungen = Sanitär, Heizung und Wärmepumpen</button><div class="actions"><button class="btn secondary compact" data-command="Rückrufe">Rückrufe</button><button class="btn secondary compact" data-command="Verfügbarkeit">Verfügbarkeit</button><button class="btn secondary compact" data-command="Freigeben ${state.profile.version}">Freigeben ${state.profile.version}</button></div><hr class="divider"><a class="btn ghost compact" href="#profile">Entwurf im Web prüfen ${icon("arrow")}</a></section><section class="card"><h2>Echtes WhatsApp verbinden</h2><p class="small muted">Eine bekannte Telefonnummer allein genügt nicht. Die Verknüpfung bestätigt den Zugriff auf Ihre Inhabernummer.</p><span class="tag grey">Anbieter noch nicht verbunden</span><p class="small muted" style="margin-top:15px">Ein einmaliger Verknüpfungscode kann vorbereitet werden. Ohne eingerichteten WhatsApp-Sender ist er nicht nutzbar.</p><button class="btn secondary compact" id="link-whatsapp">Verknüpfungscode vorbereiten</button><div id="link-result"></div><hr class="divider"><p class="small muted">Sprachnachrichten im echten WhatsApp benötigen den signaturgeprüften Medienempfang und einen Transkriptionsanbieter. Bis dahin steht die Sprachnotiz im Web zur Verfügung.</p><a href="#profile" class="btn ghost compact">Sprachnotiz aufnehmen ${icon("mic")}</a></section><section class="card"><h2>Geplante Zustellungen</h2><p class="small muted">Zusammenfassungen und Antworten bleiben bis zur echten Anbindung gesperrt. Sie sind nicht versendet.</p>${deliveryRows()}</section></div></div>`;
+}
+const providers = {
+  "telekom-mobile": {
+    name: "Telekom · Mobilfunk",
+    support: false,
+    steps: [
+      "Sichern Sie bisherige Regeln einschließlich Mailbox und Verzögerung.",
+      "Folgen Sie den offiziellen Telekom-Steuercodes für „Nichtannahme“. Die Klingelzeit lässt sich in Fünferschritten einstellen. Wählen Sie 20 Sekunden und ausschließlich die separate KI-Zielnummer.",
+      "Nutzen Sie die SIM Ihrer Geschäftsnummer. Bei mehreren SIM-Karten die richtige Leitung prüfen. Besetzt und nicht erreichbar nur bei gesondertem Wunsch ändern.",
+    ],
+    sources: [
+      [
+        "Telekom · Mobilfunk-Steuercodes",
+        "https://www.telekom.de/hilfe/mobilfunk/telefonie-nachrichten/steuercodes",
+      ],
+    ],
+  },
+  "vodafone-mobile": {
+    name: "Vodafone · Mobilfunk",
+    support: false,
+    steps: [
+      "Für Samsung-Android beschreibt Vodafone den Weg Telefon-App → Dreipunktmenü → Einstellungen → Zusatzdienste → Rufumleitung. Vorher bestehende Regeln sichern.",
+      "Wählen Sie „Keine Antwort“, gegebenenfalls zuvor „Sprachanrufe“. Tragen Sie die separate KI-Zielnummer im internationalen Format ein. Keine sofortige Weiterleitung wählen.",
+      "Vodafone nennt 5 bis 30 Sekunden in Fünferschritten. Folgen Sie dem Zeitabschnitt der Quelle für 20 Sekunden. Für iPhone oder abweichende Menüs die Gerätehilfe oder den Support nutzen.",
+    ],
+    sources: [
+      [
+        "Vodafone · Android-Rufumleitung",
+        "https://www.vodafone.de/featured/article/android-rufumleitung-einrichten-so-gehts-schritt-fuer-schritt-212377",
+      ],
+    ],
+  },
+  "telekom-landline": {
+    name: "Telekom · Festnetz",
+    support: false,
+    steps: [
+      "Für MagentaZuhause und Glasfaser beschreibt Telekom das Telefoniecenter. Melden Sie sich an, wählen Sie Ihre bestehende Geschäftsnummer und sichern Sie deren Regeln.",
+      "Öffnen Sie Erreichbarkeit → Anrufweiterleitung. Die offizielle Anleitung nennt „nach 25 Sekunden“. Diese Ausnahme weicht vom Wunschwert 20 Sekunden ab.",
+      "Tragen Sie die separate KI-Zielnummer ein. Wählen Sie weder „sofort“ noch die SprachBox als Ziel. Andere Anschlussprodukte und Zusatzbedingungen mit dem Support abstimmen.",
+    ],
+    sources: [
+      [
+        "Telekom · Anrufweiterleitung",
+        "https://www.telekom.de/hilfe/internet-telefonie/telefonie/anrufweiterleitungen",
+      ],
+    ],
+  },
+  "o2-mobile": {
+    name: "O2 · Mobilfunk",
+    support: true,
+    steps: [
+      "Die O2-Mailbox-Seite verlinkt unter Anrufe sperren/zulassen auf Mein O2.",
+      "Die Mailbox-Codes sind keine bestätigte Anleitung für ein externes KI-Ziel. Lassen Sie die bedingte Rufumleitung bei Nichtannahme zur separaten Zielnummer vom Support bestätigen.",
+      "Fragen Sie nach ungefähr 20 Sekunden, Mailboxkonflikten und den tarifabhängigen Kosten.",
+    ],
+    sources: [
+      [
+        "O2 · Mailbox und Voicemail",
+        "https://www.o2online.de/service/mailbox-voicemail/",
+      ],
+    ],
+  },
+  "vodafone-landline": {
+    name: "Vodafone · Festnetz",
+    support: true,
+    sources: [
+      ["Vodafone · Hilfe", "https://www.vodafone.de/privat/hilfe.html"],
+    ],
+  },
+  "o2-landline": {
+    name: "O2 · Festnetz",
+    support: true,
+    sources: [["O2 · Service", "https://www.o2online.de/service/"]],
+  },
+  fritz: {
+    name: "FRITZ!Box",
+    support: true,
+    steps: [
+      "Klären Sie mit Anbieter oder IT die netzseitige bedingte Rufumleitung bei Nichtannahme. Eine lokale FRITZ!Box-Weiterleitung ist kein bestätigter Ersatz.",
+      "Für Gerätefragen wählen Sie im offiziellen FRITZ!-Support Ihr Modell. Die Einrichtung im Anbieternetz muss Ihr Anbieter bestätigen.",
+    ],
+    sources: [["FRITZ! · Produktsupport", "https://fritz.com/pages/service"]],
+  },
+  managed: {
+    name: "Verwaltete Telefonanlage",
+    support: true,
+    steps: [
+      "Geben Sie die Nachricht an Ihre Anlagenbetreuung. Nennen Sie den tatsächlichen Anbieter und die Geschäftsnummer.",
+      "Rufgruppen, Geschäftszeiten und andere bestehende Regeln erhalten. Lassen Sie Verzögerung, Mailbox, Anklopfen, Kosten, Anrufernummer und Rückweg vor Einrichtung bestätigen.",
+    ],
+    sources: [],
+  },
+  other: {
+    name: "Anderer Anbieter",
+    support: true,
+    steps: [
+      "Ermitteln Sie Ihren tatsächlichen Anbieter anhand von Vertrag oder Rechnung. Nutzen Sie dessen offiziellen Supportkontakt.",
+      "Bitten Sie um netzseitige bedingte Rufumleitung bei Nichtannahme. Fragen Sie nach ungefähr 20 Sekunden, Kosten und einer Anleitung zur Wiederherstellung.",
+    ],
+    sources: [],
+  },
+};
+function forwardingView() {
+  const f = state.forwarding,
+    b = f.businessNumber,
+    d = f.receptionistNumber;
+  return `${heading("Ihre Nummer bleibt Ihre Nummer.", "Erst klingelt Ihr Telefon. Wenn Sie nicht rangehen, übernimmt Ihr Empfang.")}<div class="grid-2"><div class="stack"><section class="card"><span class="eyebrow">So kommen Anrufe bei Ihnen an</span><h2>Nach etwa 20 Sekunden übernehmen</h2><p class="small muted">Ihr Anbieter und Ihre Geschäftsnummer bleiben bestehen. Die Verzögerung hängt vom Anschluss ab. Telekom-Festnetz nennt beispielsweise 25 Sekunden.</p><div class="number-pair"><div class="number-box"><small>BESTEHENDE GESCHÄFTSNUMMER</small><strong>${esc(b || "Noch nicht hinterlegt")}</strong><p>Hier rufen Ihre Kunden an.</p></div>${icon("arrow")}<div class="number-box"><small>SEPARATES KI-WEITERLEITUNGSZIEL</small><strong>${esc(d || "Noch nicht zugewiesen")}</strong><p>Eigene, diesem Betrieb zugeordnete Nummer.</p></div></div><span class="tag amber">Rufumleitung nicht verifiziert</span><div class="notice amber" style="margin-top:17px">${!b || !d ? "Vor Einrichtung müssen zwei gültige, unterschiedliche und geprüfte Nummern vorliegen. Die Referenznummer wird diesem Betrieb nicht automatisch zugeteilt." : "Prüfen Sie die Zuordnung vor Einrichtung. Kopieren oder ein direkter Anruf beim KI-Ziel bestätigt keine Rufumleitung."}</div><button class="btn secondary compact" id="copy-destination" ${d ? "" : "disabled"} style="margin-top:17px">Zielnummer kopieren</button></section><section class="card"><h2>Ihr Anbieter, Ihr Anschluss</h2><p class="small muted">Aus der Referenz übernommen. Quellenprüfung dort vom 03.12.2026. Vor Einrichtung mit Ihrem Tarif und Gerät abgleichen.</p><label class="field">Anschluss wählen<select id="provider"><option value="">Bitte auswählen</option>${Object.entries(
+    providers,
+  )
+    .map(([id, p]) => `<option value="${id}">${p.name}</option>`)
+    .join(
+      "",
+    )}</select></label><div id="provider-guide" class="provider-guide"><p class="small muted">Wählen Sie Ihren Anschluss für die passende Anleitung.</p></div></section></div><div class="stack"><section class="card"><h2>Vorher klären. Nachher testen.</h2>${[
+    [
+      "Einstellungen sichern",
+      "Mailbox, Nichtannahme, Verzögerung, besetzt, nicht erreichbar und Anklopfen dokumentieren. Eine Mailbox darf den Anruf nicht vor der KI übernehmen.",
+    ],
+    [
+      "Kosten und Anrufernummer",
+      "Tarifkosten zur konkreten Zielnummer einschließlich Ausland und Roaming klären. Die ursprüngliche Anrufernummer wird nicht immer übertragen.",
+    ],
+    [
+      "Über die Geschäftsnummer testen",
+      "Von einem anderen Telefon anrufen. Einmal normal abheben. Danach nicht abheben und Verzögerung, KI-Identität, Zusammenfassung und gewünschte Zusatzbedingungen prüfen.",
+    ],
+    [
+      "Gezielt zurückstellen",
+      "Nur betroffene Regeln anhand der Sicherung wiederherstellen. Keine pauschale Löschung aller Rufumleitungen. Ohne Sicherung den Support fragen.",
+    ],
+  ]
+    .map(
+      ([t, s], i) =>
+        `<div class="step"><div class="step-num">${i + 1}</div><div><strong>${t}</strong><p>${s}</p></div></div>`,
+    )
+    .join(
+      "",
+    )}<div class="notice">Die App kann den Anrufweg derzeit nicht technisch prüfen. Eine Bestätigung setzt einen echten Test über Ihre Geschäftsnummer voraus.</div></section><section class="card"><h2>Nachricht an Anbieter oder IT</h2><p class="small muted">Erst mit hinterlegten Nummern verfügbar. Kopieren versendet nichts und ändert keinen Prüfstatus.</p><textarea id="support-message" class="support-message" readonly>${esc(b && d ? `Bitte für meine Geschäftsnummer ${b} netzseitige bedingte Rufumleitung bei Nichtannahme zur separaten KI-Zielnummer ${d} vorbereiten. Zuerst muss mein Telefon klingeln. Gewünscht sind etwa 20 Sekunden, soweit unterstützt. Tatsächliche Verzögerung bestätigen. Vorher Regeln, Mailbox und Anklopfen sichern. Besetzt und nicht erreichbar nicht gesondert beauftragt. Kosten einschließlich Ausland und Roaming sowie Anrufernummer klären. Andere Regeln erhalten. Rückweg anhand Sicherung dokumentieren. Danach Normalannahme, verzögerte Weiterleitung, KI-Identität und Zusammenfassung über Geschäftsnummer testen.` : "Noch nicht verfügbar. Hinterlegen und prüfen Sie zuerst Geschäftsnummer und separate KI-Zielnummer.")}</textarea><button class="btn secondary compact" id="copy-support" ${b && d ? "" : "disabled"} style="margin-top:13px">Nachricht kopieren</button></section></div></div>`;
+}
+function settingsView() {
+  return `${heading("Alles an seinem Platz.", "Kontozugang, Verbindungen und die nächsten Schritte.")}<div class="grid-2"><section class="card"><h2>Ihr Betriebskonto</h2><div class="settings-row"><div><h3>Inhabernummer</h3><p>${esc(session.user.phone)}</p></div><span class="tag ${state.business.phoneVerified?"green":"amber"}">${state.business.phoneVerified?"Nummernzugriff bestätigt":"Nummernzugriff noch unbestätigt"}</span></div><div class="settings-row"><div><h3>Geschützter Zugang</h3><p>Passwort und zeitlich begrenzte Sitzung.</p></div>${icon("shield")}</div><div class="settings-row"><div><h3>Wissensfreigabe</h3><p>Entwurf und freigegebener Stand getrennt.</p></div><span class="tag ${state.profile.approved ? "green" : "amber"}">${state.profile.approved ? "Freigegeben" : "Entwurf"}</span></div><p class="small muted">WhatsApp bestätigt den Nummernzugriff über einen einmaligen Code. Eine Anmeldung nur mit bekannter Telefonnummer ist ausgeschlossen.</p></section><section class="card"><h2>Verbindungen</h2>${integrationRows()}<div class="notice small">Diese Entwicklungsversion kauft keine Nummern, ändert keine Anbieter-Konfiguration und sendet keine Nachrichten.</div></section><section class="card"><h2>Was Ihr Empfang speichert</h2><p class="small muted">Betriebswissen, kurze Gesprächszusammenfassungen und Rückrufanfragen. Keine dauerhaften Gesprächsaufnahmen oder vollständigen Telefontranskripte.</p><p class="small muted">Kundendaten bleiben dem Betrieb zugeordnet. Inhaberassistenz und Anruferdialoge sind getrennt.</p><button class="btn secondary compact" id="assistant-preview">Gesprächsregeln ansehen ${icon("book")}</button></section><section class="card"><h2>Vor dem echten Anschluss</h2><p class="small muted">Benötigt werden eine zugeordnete KI-Zielnummer, stabile signaturgeprüfte Webhooks, ein offizieller WhatsApp-Sender, Einwilligungen und freigegebene Nachrichtenvorlagen. Ein externer Kalender ist optional.</p><a class="btn secondary compact" href="#forwarding">Rufumleitung vorbereiten ${icon("forward")}</a></section></div>`;
+}
+function modal(title, html) {
+  const d = $("#modal");
+  d.innerHTML = `<div class="modal-top"><h2>${title}</h2><button class="icon-btn" id="close-modal" aria-label="Dialog schließen">${icon("close")}</button></div>${html}`;
+  $("#close-modal").onclick = () => d.close();
+  d.showModal();
+  return d;
+}
+function bindPage() {
+  document
+    .querySelectorAll("[data-reception]")
+    .forEach((b) => (b.onclick = receptionModal));
+  document.querySelectorAll("[data-call]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        const c = state.calls.find((c) => c.id === b.dataset.call);
+        modal(
+          "Gespräch im Überblick",
+          `<span class="tag grey">${c.simulated || c.source === "simulation" ? "Simulierter Anruf" : "Gespräch"}</span><h3 style="margin-top:20px">${esc(c.callerName || "Anrufer")}</h3><p class="small muted">${esc(dayLabel(c.createdAt))} · ${esc(time(c.createdAt))} Uhr</p><p class="prewrap">${esc(c.summary)}</p><hr class="divider"><p class="small muted">Keine Aufnahme gespeichert. Ein vorgemerkter Rückruf ist kein bestätigter Arbeitstermin.</p><a class="btn secondary" href="#calendar" id="go-calendar">Rückrufkalender öffnen</a>`,
+        );
+        $("#go-calendar").onclick = () => $("#modal").close();
+      }),
+  );
+  document
+    .querySelectorAll("[data-confirm]")
+    .forEach(
+      (b) => (b.onclick = () => callbackAction(b.dataset.confirm, "confirmed")),
+    );
+  document
+    .querySelectorAll("[data-cancel]")
+    .forEach(
+      (b) => (b.onclick = () => callbackAction(b.dataset.cancel, "cancelled")),
+    );
+  if (page === "profile") bindProfile();
+  if (page === "calendar") {
+    loadAvailability();
+    $("#prev-week").onclick = () => {
+      weekOffset--;
+      render();
+    };
+    $("#next-week").onclick = () => {
+      weekOffset++;
+      render();
+    };
+    $("#calendar-today").onclick = () => {
+      calendarDate = dateKey(new Date());
+      weekOffset = 0;
+      selectedSlot = null;
+      render();
+    };
+    document.querySelectorAll("[data-date]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          calendarDate = b.dataset.date;
+          weekOffset = 0;
+          selectedSlot = null;
+          render();
+        }),
+    );
+    $("#request-slot").onclick = () => callbackModal(selectedSlot);
+    $("#new-block").onclick = blockModal;
+    document.querySelectorAll("[data-delete-block]").forEach(
+      (b) =>
+        (b.onclick = async () => {
+          try {
+            await api(
+              "/api/blocks/" + b.dataset.deleteBlock,
+              undefined,
+              "DELETE",
+            );
+            await refresh();
+            toast("Blockierung entfernt.");
+          } catch (e) {
+            toast(e.message);
+          }
+        }),
+    );
+  }
+  if (page === "whatsapp") bindWhatsapp();
+  if (page === "forwarding") {
+    $("#provider").onchange = (e) => {
+      const p = providers[e.target.value];
+      $("#provider-guide").innerHTML = p
+        ? `<h3>${p.name}</h3><span class="tag ${p.support ? "amber" : "green"}">${p.support ? "Nur Supportweg" : "Offizielle Anleitung"}</span><ol>${(p.steps || ["Kontaktieren Sie den Support Ihres konkreten Anschlusses. Lassen Sie sich netzseitige bedingte Rufumleitung bei Nichtannahme, Verzögerung und Wiederherstellung bestätigen.", "Sichern Sie Einstellungen, klären Sie Mailbox und Kosten. Verwenden Sie nur die geprüfte KI-Zielnummer."]).map((s) => `<li>${esc(s)}</li>`).join("")}</ol>${p.sources.map(([label, url]) => `<p><a href="${url}" target="_blank" rel="noopener noreferrer">${label} ↗</a></p>`).join("")}`
+        : "";
+    };
+    $("#copy-destination").onclick = () =>
+      copy(state.forwarding.receptionistNumber);
+    $("#copy-support").onclick = () => copy($("#support-message").value);
+  }
+  if (page === "settings")
+    $("#assistant-preview").onclick = async () => {
+      try {
+        const config = await api("/api/assistant");
+        modal(
+          "Gesprächsregeln",
+          `<p class="small muted">Konfigurationsvorschau. Kein Anruf wird gestartet.</p><pre class="prewrap">${esc(JSON.stringify(config, null, 2))}</pre>`,
+        );
+      } catch (e) {
+        toast(e.message);
+      }
+    };
+}
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Kopiert. Nichts versendet oder verifiziert.");
+  } catch {
+    modal(
+      "Manuell kopieren",
+      `<textarea class="support-message">${esc(text)}</textarea>`,
+    );
+    $("textarea", $("#modal")).select();
+  }
+}
+function callbackAction(id, status) {
+  modal(
+    status === "confirmed" ? "Rückruf bestätigen?" : "Rückruf stornieren?",
+    `<p class="small">${status === "confirmed" ? "Sie bestätigen nur den Rückruf. Ein Arbeitstermin oder eine Auftragsdauer wird nicht zugesagt." : "Die Reservierung wird aufgehoben. Es wird keine externe Nachricht verschickt."}</p><button class="btn" id="apply-callback">${status === "confirmed" ? "Rückruf verbindlich bestätigen" : "Rückruf stornieren"}</button>`,
+  );
+  $("#apply-callback").onclick = async () => {
+    try {
+      await api("/api/callbacks/" + id, { status }, "PATCH");
+      $("#modal").close();
+      await refresh();
+      toast(
+        status === "confirmed" ? "Rückruf bestätigt." : "Rückruf storniert.",
+      );
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+}
+function bindProfile() {
+  $("#interview-consent").onchange = (e) =>
+    ($("#request-interview").disabled =
+      !e.target.checked || Boolean(state.onboardingCalls?.length));
+  $("#request-interview").onclick = async () => {
+    try {
+      const r = await api("/api/onboarding-call", {
+        consent: true,
+        idempotencyKey: key(),
+      });
+      state.onboardingCalls = [r, ...(state.onboardingCalls || [])];
+      $("#request-interview").textContent = "Bereits vorgemerkt";
+      $("#interview-status").textContent =
+        r.detail || "Einrichtungsanruf vorgemerkt. Kein Anruf gestartet.";
+      $("#request-interview").disabled = true;
+      toast("Einrichtungsanruf vorgemerkt. Es wurde kein Anruf gestartet.");
+    } catch (e) {
+      $("#interview-status").textContent = e.message;
+    }
+  };
+
+  document.querySelectorAll("[data-profile-tab]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        clearAudio();
+        profileTab = b.dataset.profileTab;
+        render();
+      }),
+  );
+  $("#approve-check").onchange = (e) =>
+    ($("#approve-profile").disabled = !e.target.checked);
+  $("#example-profile").onclick = () => {
+    if (profileTab !== "form") {
+      clearAudio();
+      profileTab = "form";
+      render();
+    }
+    for (const [k, v] of Object.entries(example)) {
+      const el = $(`[name="${k}"]`);
+      if (el) el.value = v;
+    }
+    $("[name=calendarStart]").value = example.calendarHours.start;
+    $("[name=calendarEnd]").value = example.calendarHours.end;
+    document.querySelectorAll("[name=calendarDay]").forEach((input) => {
+      input.checked = example.calendarHours.days.includes(Number(input.value));
+    });
+    $("#approve-check").checked = false;
+    $("#approve-profile").disabled = true;
+    $("#profile-status").textContent = "Beispieldaten noch nicht gespeichert.";
+    toast("Fiktive Beispieldaten geladen. Bitte prüfen und speichern.");
+  };
+  $("#profile-form")?.addEventListener("input", () => {
+    $("#approve-check").checked = false;
+    $("#approve-profile").disabled = true;
+    $("#profile-status").textContent =
+      "Es gibt ungespeicherte Eingaben. Speichern Sie zuerst den Entwurf.";
+  });
+  $("#profile-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const patch = Object.fromEntries(
+      Object.keys(fields)
+        .filter((k) => k in f)
+        .map((k) => [k, f[k]]),
+    );
+    patch.calendarHours = {
+      days: new FormData(e.target).getAll("calendarDay").map(Number),
+      start: f.calendarStart,
+      end: f.calendarEnd,
+    };
+    try {
+      await api(
+        "/api/profile",
+        { version: state.profile.version, patch },
+        "PATCH",
+      );
+      await refresh();
+      toast("Entwurf gespeichert. Bitte prüfen und freigeben.");
+    } catch (error) {
+      $("#save-status").textContent = error.message;
+    }
+  });
+  $("#approve-profile").onclick = async () => {
+    try {
+      await api("/api/profile/approve", { version: state.profile.version });
+      await refresh();
+      toast(
+        "Betriebswissen freigegeben. Der lokale Empfang nutzt diesen Stand.",
+      );
+    } catch (error) {
+      $("#profile-status").textContent = error.message;
+    }
+  };
+  $("#extract-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api("/api/profile/extract", {
+        text: new FormData(e.target).get("text"),
+        source: "web",
+        ...($("#ai-consent")?.checked
+          ? { mode: "ai", consent: true, version: state.profile.version }
+          : {}),
+      });
+      profileTab = "form";
+      await refresh();
+      if (
+        r.unparsed?.length ||
+        r.questions?.length ||
+        r.contradictions?.length
+      ) {
+        modal(
+          "Diese Angaben bitte zuordnen",
+          `<p class="small muted">Bitte klären Sie die folgenden Angaben. Widersprüche werden nicht automatisch freigegeben. Ergänzen oder korrigieren Sie das Formular.</p><p class="prewrap">${esc([...(r.unparsed || []), ...(r.questions || []), ...(r.contradictions || [])].join("\n"))}</p>`,
+        );
+      }
+      toast(
+        (r.mode === "vapi_ai"
+          ? "KI-Auswertung abgeschlossen. "
+          : "Regelbasierte Auswertung abgeschlossen. ") +
+          (r.applied === false
+            ? "Keine Änderungen übernommen."
+            : "Bitte alle Felder prüfen."),
+      );
+    } catch (error) {
+      $("#extract-status").textContent = error.message;
+    }
+  });
+  if (profileTab === "voice") {
+    $("#record").onclick = recordToggle;
+    $("#audio-consent").onchange = () =>
+      ($("#transcribe").disabled =
+        !recordedBlob || !$("#audio-consent").checked);
+    $("#transcribe").onclick = transcribe;
+  }
+}
+function clearAudio() {
+  audioGeneration++;
+  stopRecording();
+  recordedBlob = null;
+  if (audioUrl) URL.revokeObjectURL(audioUrl);
+  audioUrl = null;
+  recorder = null;
+  stream = null;
+}
+function stopRecording() {
+  if (recorder?.state === "recording") recorder.stop();
+  stream?.getTracks().forEach((t) => t.stop());
+  clearTimeout(recordToggle.timer);
+}
+async function recordToggle() {
+  let generation = audioGeneration;
+  if (recorder?.state === "recording") {
+    stopRecording();
+    return;
+  }
+  try {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)
+      throw Error(
+        "Dieser Browser unterstützt keine Aufnahme. Verwenden Sie das Textfeld.",
+      );
+    clearAudio();
+    generation = audioGeneration;
+    const capturedStream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+    });
+    if (generation !== audioGeneration) {
+      capturedStream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    stream = capturedStream;
+    const capture = new MediaRecorder(capturedStream);
+    recorder = capture;
+    const chunks = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data.size) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      capturedStream.getTracks().forEach((t) => t.stop());
+      if (generation !== audioGeneration) return;
+      recordedBlob = new Blob(chunks, { type: capture.mimeType });
+      if (!$("#audio-preview")) return;
+      $("#audio-preview").innerHTML =
+        '<audio controls aria-label="Ihre aufgenommene Sprachnotiz"></audio>';
+      if (audioUrl) URL.revokeObjectURL(audioUrl);
+      audioUrl = URL.createObjectURL(recordedBlob);
+      $("audio").src = audioUrl;
+      $("#record").classList.remove("recording");
+      $("#record-label").textContent =
+        "Aufnahme bereit. Anhören und freigeben.";
+      $("#record").setAttribute("aria-label", "Neue Sprachnotiz aufnehmen");
+      $("#transcribe").disabled = !$("#audio-consent").checked;
+    };
+    recorder.start();
+    $("#record").classList.add("recording");
+    $("#record-label").textContent =
+      "Aufnahme läuft. Zum Beenden erneut tippen.";
+    $("#record").setAttribute("aria-label", "Aufnahme beenden");
+    recordToggle.timer = setTimeout(stopRecording, 120000);
+  } catch (error) {
+    if (generation === audioGeneration && $("#audio-status"))
+      $("#audio-status").textContent = error.message;
+  }
+}
+async function transcribe() {
+  const generation = audioGeneration;
+  if (!recordedBlob || !$("#audio-consent").checked) return;
+  $("#transcribe").disabled = true;
+  $("#audio-status").textContent = "Aufnahme wird transkribiert …";
+  try {
+    const r = await fetch("/api/voice/transcribe", {
+      method: "POST",
+      headers: {
+        "Content-Type": recordedBlob.type,
+        "X-CSRF-Token": session.csrfToken,
+        "X-Audio-Consent": "true",
+      },
+      body: recordedBlob,
+    });
+    const d = await r.json();
+    if (generation !== audioGeneration) return;
+    if (!r.ok) throw Error(d.error);
+    modal(
+      "Transkription prüfen",
+      `<p class="small muted">Korrigieren Sie den Text, bevor daraus ein Betriebsentwurf entsteht.</p><textarea id="transcription-text" style="min-height:200px">${esc(d.text)}</textarea><label class="check"><input id="audio-ai-consent" type="checkbox">Ich willige ein, die korrigierte Transkription und den Profilentwurf zur KI-Auswertung an Vapi zu übertragen. Ohne Zustimmung bleibt die Auswertung lokal.</label><button class="btn" id="extract-audio" style="margin-top:15px">Als Entwurf übernehmen</button>`,
+    );
+    $("#extract-audio").onclick = async () => {
+      try {
+        const extracted = await api("/api/profile/extract", {
+          text: $("#transcription-text").value,
+          source: "web",
+          ...($("#audio-ai-consent")?.checked
+            ? { mode: "ai", consent: true, version: state.profile.version }
+            : {}),
+        });
+        $("#modal").close();
+        clearAudio();
+        profileTab = "form";
+        await refresh();
+        if (
+          extracted.unparsed?.length ||
+          extracted.questions?.length ||
+          extracted.contradictions?.length
+        )
+          modal(
+            "Transkription bitte ergänzen",
+            `<p class="small muted">${extracted.applied === false ? "Keine Änderungen übernommen." : "Entwurf gespeichert. Bitte prüfen."}</p><p class="prewrap">${esc([...(extracted.unparsed || []), ...(extracted.questions || []), ...(extracted.contradictions || [])].join("\n"))}</p>`,
+          );
+        toast(
+          extracted.applied === false
+            ? "Keine Änderungen übernommen. Bitte Rückfragen klären."
+            : "Transkription als Entwurf übernommen. Bitte prüfen.",
+        );
+      } catch (e) {
+        toast(e.message);
+      }
+    };
+    $("#audio-status").textContent = "Transkription empfangen.";
+  } catch (e) {
+    if (generation === audioGeneration && $("#audio-status"))
+      $("#audio-status").textContent = e.message;
+  } finally {
+    if (generation === audioGeneration && $("#transcribe"))
+      $("#transcribe").disabled = false;
+  }
+}
+async function loadAvailability(root = document, date = calendarDate) {
+  const target = $("#availability", root);
+  if (!target) return;
+  try {
+    const d = await api("/api/availability?date=" + date);
+    slots = d.slots;
+    target.innerHTML = slots.length
+      ? slots
+          .map(
+            (s, i) =>
+              `<button class="slot" data-slot="${i}" type="button">${esc(time(s.start))}</button>`,
+          )
+          .join("")
+      : '<p class="small muted" style="grid-column:1/-1">Keine freien Rückruffenster. Prüfen Sie Rückrufzeiten, Sperrzeiten und Datum.</p>';
+    target.querySelectorAll("[data-slot]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          target
+            .querySelectorAll(".slot")
+            .forEach((x) => x.classList.remove("selected"));
+          b.classList.add("selected");
+          selectedSlot = slots[Number(b.dataset.slot)];
+          const request = $("#request-slot");
+          if (request) request.disabled = false;
+        }),
+    );
+  } catch (e) {
+    target.innerHTML = `<p class="small muted">${esc(e.message)}</p>`;
+  }
+}
+function callerFields() {
+  return '<label class="field">Name des Anrufers<input name="callerName" placeholder="z. B. Anna Muster" required maxlength="120"></label><label class="field">Rückrufnummer<input name="callerPhone" type="tel" placeholder="+491701234567" required></label>';
+}
+function callbackModal(slot) {
+  if (!slot) return;
+  modal(
+    "Rückruf vorläufig anfragen",
+    `<p class="small muted">${esc(dayLabel(slot.start))}, ${esc(time(slot.start))}–${esc(time(slot.end))} Uhr. Erst Ihre Bestätigung macht daraus einen Rückruftermin.</p><form id="callback-form">${callerFields()}<label class="field">Anliegen<textarea name="reason" required></textarea></label><button class="btn" type="submit">Vorläufig reservieren</button><p id="callback-error" class="form-status" role="status"></p></form>`,
+  );
+  const idempotencyKey = key();
+  $("#callback-form").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/callbacks", {
+        ...Object.fromEntries(new FormData(e.target)),
+        ...slot,
+        idempotencyKey,
+      });
+      $("#modal").close();
+      selectedSlot = null;
+      await refresh();
+      toast("Rückruf vorläufig angefragt. Noch kein bestätigter Termin.");
+    } catch (e) {
+      $("#callback-error").textContent = e.message;
+    }
+  };
+}
+function localToISO(date, t) {
+  const desired = new Date(date + "T" + t + ":00Z");
+  let guess = desired;
+  for (let i = 0; i < 3; i++) {
+    const p = Object.fromEntries(
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: tz(),
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      })
+        .formatToParts(guess)
+        .map((x) => [x.type, x.value]),
+    );
+    const shown = new Date(
+      `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`,
+    );
+    guess = new Date(guess.getTime() + desired.getTime() - shown.getTime());
+  }
+  return guess.toISOString();
+}
+function blockModal() {
+  modal(
+    "Zeit im Kalender blockieren",
+    `<p class="small muted">Sperrzeiten gelten im internen Kalender und verhindern neue Rückrufanfragen. Zeitzone ${esc(tz())}.</p><form id="block-form"><label class="field">Datum<input type="date" name="date" value="${calendarDate}" required></label><div class="form-grid"><label class="field">Von<input name="from" type="time" value="12:00" required></label><label class="field">Bis<input name="to" type="time" value="13:00" required></label></div><label class="field">Grund<input name="reason" placeholder="z. B. Baustellentermin" required></label><button type="submit" class="btn">Zeit blockieren</button><p class="form-status" id="block-error" role="status"></p></form>`,
+  );
+  $("#block-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target));
+    try {
+      await api("/api/blocks", {
+        start: localToISO(v.date, v.from),
+        end: localToISO(v.date, v.to),
+        reason: v.reason,
+      });
+      $("#modal").close();
+      await refresh();
+      toast("Zeit blockiert.");
+    } catch (e) {
+      $("#block-error").textContent = e.message;
+    }
+  };
+}
+async function receptionModal() {
+  if (!state.profile.approved) {
+    toast("Bitte zuerst Betriebswissen speichern und freigeben.");
+    navigate("profile");
+    return;
+  }
+  selectedSlot = null;
+  modal(
+    "Ihren Empfang lokal testen",
+    `<div class="notice small">Simulation · keine Telefonverbindung. Der Empfang liest nur Ihren freigegebenen Wissensstand.</div><form id="reception-form" style="margin-top:20px">${callerFields()}<label class="field">Was möchte der Anrufer?<textarea name="question" placeholder="Welche Leistungen bieten Sie an? Ich hätte gern einen Rückruf." required></textarea></label><label class="field">Optionales Rückrufdatum<input id="reception-date" type="date" value="${calendarDate}"></label><div class="slots" id="availability"></div><p class="small muted">Optional ein freies Fenster auswählen. Der Rückruf bleibt vorläufig.</p><button class="btn" type="submit">Empfang simulieren ${icon("phone")}</button><div id="reception-result" class="form-status" role="status"></div></form>`,
+  );
+  loadAvailability($("#modal"));
+  $("#reception-date").onchange = (e) => {
+    selectedSlot = null;
+    loadAvailability($("#modal"), e.target.value);
+  };
+  const idempotencyKey = key();
+  $("#reception-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const b = $("button[type=submit]", e.target);
+    b.disabled = true;
+    try {
+      const r = await api("/api/demo/reception", {
+        ...Object.fromEntries(new FormData(e.target)),
+        ...(selectedSlot || {}),
+        idempotencyKey,
+      });
+      state = await api("/api/state");
+      $("#reception-result").innerHTML =
+        `<hr class="divider"><strong>Antwort des Empfangs</strong><p class="prewrap">${esc(r.answer)}</p><strong>Gespeicherte Zusammenfassung</strong><p>${esc(r.call?.summary)}</p><p>${r.callback ? "Rückruf vorläufig reserviert. Noch nicht bestätigt." : "Kein Rückruffenster reserviert."}</p><button class="btn secondary compact" id="finish-reception" type="button">Gesprächsübersicht öffnen</button>`;
+      $("#finish-reception").onclick = () => {
+        $("#modal").close();
+        navigate("calls");
+      };
+      b.textContent = "Simulation gespeichert";
+    } catch (e) {
+      $("#reception-result").textContent = e.message;
+      b.disabled = false;
+    }
+  };
+}
+function bindWhatsapp() {
+  const chat = $("#chat-messages");
+  chat.scrollTop = chat.scrollHeight;
+  $("#whatsapp-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const text = new FormData(e.target).get("text");
+    const b = $("button", e.target);
+    b.disabled = true;
+    try {
+      await api("/api/demo/whatsapp", { text, idempotencyKey: key() });
+      await refresh();
+    } catch (e) {
+      toast(e.message);
+      b.disabled = false;
+    }
+  };
+  document.querySelectorAll("[data-command]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        $("#whatsapp-form textarea").value = b.dataset.command;
+        $("#whatsapp-form textarea").focus();
+      }),
+  );
+  $("#link-whatsapp").onclick = async () => {
+    try {
+      const r = await api("/api/whatsapp/link", {});
+      $("#link-result").innerHTML =
+        `<div class="copy-code">${esc(r.code)}</div><p class="small muted">Einmalig und zeitlich begrenzt. Nur an den später eingerichteten offiziellen WhatsApp-Sender senden. Nicht an Kunden weitergeben.</p>`;
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+}
+window.addEventListener("beforeunload", stopRecording);
+init();
+
+function deliveryRows() {
+  const names = {
+    summary: "Anrufzusammenfassung",
+    whatsapp_reply: "Antwort an den Inhaber",
+    provider_cleanup: "Bereinigung beim Telefonanbieter",
+    chat_cleanup: "Bereinigung des KI-Erfassungsgesprächs",
+  };
+  return state.outbox?.length
+    ? state.outbox
+        .slice(0, 6)
+        .map(
+          (item) =>
+            `<div class="booking-row"><span class="tag ${["failed", "undelivered"].includes(item.state) ? "amber" : "grey"}">${esc({ blocked: "Gesperrt", queued: "Angenommen", sent: "Versendet", delivered: "Zugestellt", read: "Gelesen", failed: "Fehlgeschlagen", undelivered: "Nicht zugestellt" }[item.state] || "Offen")}</span><h3>${esc(names[item.kind] || "Zustellauftrag")}</h3><p>${esc(item.detail)}</p></div>`,
+        )
+        .join("")
+    : '<p class="small muted">Noch keine Zustellaufträge.</p>';
+}

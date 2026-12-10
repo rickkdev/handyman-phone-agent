@@ -91,7 +91,7 @@ Ein externer Kalender ist nicht verbunden. Die lokale Verfügbarkeit stammt aus 
 
 ## Weitere Produktionsvoraussetzungen
 
-Kunden melden sich über Clerk mit ihrer eingeladenen und bestätigten E-Mail-Adresse sowie einem Passwort an. Der Betreiber bleibt bei der lokalen Telefonnummer- und Passwortanmeldung. Vor einem Produktionseinsatz braucht Clerk eine eigene Produktionsinstanz und Produktionsschlüssel. Ein Retentions- und Löschprozess für die lokalen Daten und Providerartefakte muss vor Kundennutzung festgelegt und implementiert werden.
+Kunden melden sich über Clerk mit ihrer eingeladenen und bestätigten E-Mail-Adresse sowie einem Passwort an. Der Betreiber öffnet /admin und meldet sich mit der in ADMIN_EMAIL konfigurierten, bestätigten Clerk-Adresse an. Der Server prüft diese Adresse vor dem Erteilen der Betreiberrolle. Vor einem Produktionseinsatz braucht Clerk eine eigene Produktionsinstanz und Produktionsschlüssel. Ein Retentions- und Löschprozess für die lokalen Daten und Providerartefakte muss vor Kundennutzung festgelegt und implementiert werden.
 
 Der vorbereitete WhatsApp-Audioeingang verlangt einen verknüpften signierten Absender und eine ausdrückliche Freigabe zur Übermittlung an ElevenLabs. "Sprachnachrichten erlauben" und "Sprachnachrichten widerrufen" ändern diese Freigabe. Die resultierenden Informationen bleiben ein prüfbarer Entwurf. Zulässige Medienhosts und tatsächliche Weiterleitungen des Twilio-Medien-CDN müssen noch mit echten Medien geprüft werden. Der optionale Onboarding-Anruf speichert eine Einwilligungsanfrage mit gesperrtem Ausführungsstatus und startet keinen Anruf.
 

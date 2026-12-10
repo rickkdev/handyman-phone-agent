@@ -167,6 +167,7 @@ export function loadConfig(environment = process.env) {
       .filter(Boolean),
     operatorPhone: environment.OPERATOR_PHONE || "",
     operatorPassword: environment.OPERATOR_PASSWORD || "",
+    adminEmail: (environment.ADMIN_EMAIL || "").trim().toLowerCase(),
     clerkPublishableKey: environment.CLERK_PUBLISHABLE_KEY || "",
     clerkSecretKey: environment.CLERK_SECRET_KEY || "",
     clerkFrontendOrigin: environment.CLERK_PUBLISHABLE_KEY

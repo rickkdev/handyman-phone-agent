@@ -496,6 +496,7 @@ export function createApp(config) {
               clerkClient,
               config.clerkSecretKey,
               config.publicOrigin || `${config.production ? "https" : "http"}://${request.headers.host}`,
+              config.adminEmail,
             )
           : null
         : sessionFor(db, request);

@@ -59,6 +59,7 @@ let session,
   recordedBlob;
 let audioGeneration = 0,
   audioUrl = null;
+const adminPath = location.pathname === "/admin";
 let calendarDate = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Europe/Berlin",
   }).format(new Date()),
@@ -179,7 +180,10 @@ async function init() {
     const auth = await api("/api/auth/config");
     if (auth.publishableKey) await loadClerk(auth.publishableKey);
     session = await api("/api/session");
-    if (location.hash.startsWith("#invite=")) renderInvite();
+    if (adminPath) {
+      if (session.user?.role === "operator") await refresh();
+      else renderAdminAuth();
+    } else if (location.hash.startsWith("#invite=")) renderInvite();
     else if (session.user) await refresh();
     else renderAuth();
   } catch (e) {
@@ -206,7 +210,10 @@ async function loadClerk(publishableKey) {
   clerk.addListener(async () => {
     try {
       session = await api("/api/session");
-      if (session.user) await refresh();
+      if (adminPath) {
+        if (session.user?.role === "operator") await refresh();
+        else renderAdminAuth();
+      } else if (session.user) await refresh();
       else renderAuth();
     } catch (error) {
       toast(error.message);
@@ -303,6 +310,24 @@ function renderAuth() {
     }
   };
 }
+function renderAdminAuth() {
+  if (!clerk) {
+    $("#app").innerHTML =
+      '<main class="invite-page" id="content"><section class="card auth-box"><h1>Betreiberzugang</h1><p>Die Anmeldung ist gerade nicht verfügbar.</p><a class="btn secondary" href="/">Zur Startseite</a></section></main>';
+    return;
+  }
+  $("#app").innerHTML =
+    '<main class="invite-page" id="content"><section class="card auth-box"><span class="eyebrow">bürohelfer</span><h1>Betreiberzugang</h1><p>Melden Sie sich mit dem freigegebenen Betreiberkonto an.</p><div id="clerk-admin-sign-in"></div><a class="small muted" href="/">Zur Kundenseite</a></section></main>';
+  const mount = $("#clerk-admin-sign-in");
+  if (clerk.isSignedIn) {
+    mount.innerHTML =
+      '<p class="notice amber">Dieses Konto hat keinen Betreiberzugang.</p><button class="btn secondary compact" id="clerk-admin-sign-out">Anderes Konto verwenden</button>';
+    $("#clerk-admin-sign-out").onclick = async () => {
+      await clerk.signOut();
+      renderAdminAuth();
+    };
+  } else clerk.mountSignIn(mount);
+}
 function renderInvite() {
   clearAudio();
   const token = location.hash.slice("#invite=".length);
@@ -375,12 +400,14 @@ function renderOperator() {
   };
   $("#operator-refresh").onclick = action(() => refresh());
   $("#operator-logout").onclick = action(async () => {
-    await api("/api/auth/logout", {});
+    if (session.authMethod === "clerk") await clerk.signOut();
+    else await api("/api/auth/logout", {});
     session = null;
     state = null;
     operatorState = null;
     selectedBusiness = null;
-    renderAuth();
+    if (adminPath) renderAdminAuth();
+    else renderAuth();
   });
   document.querySelectorAll("[data-owner-email]").forEach((form) => {
     form.onsubmit = action(async (event) => {

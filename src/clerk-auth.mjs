@@ -1,6 +1,13 @@
 import { verifyToken } from "@clerk/backend";
 
-export async function clerkSessionFor(request, db, clerkClient, secretKey, origin) {
+export async function clerkSessionFor(
+  request,
+  db,
+  clerkClient,
+  secretKey,
+  origin,
+  adminEmail,
+) {
   const authorization = request.headers.authorization || "";
   if (!authorization.startsWith("Bearer ")) return null;
   const token = authorization.slice("Bearer ".length);
@@ -31,6 +38,27 @@ export async function clerkSessionFor(request, db, clerkClient, secretKey, origi
     )?.emailAddress;
     if (!email) return null;
     const normalizedEmail = email.trim().toLowerCase();
+    if (adminEmail && normalizedEmail === adminEmail) {
+      const operator = db
+        .prepare(
+          `SELECT b.id,b.name,b.owner_phone,b.phone_verified,a.role
+           FROM businesses b JOIN business_access a ON a.tenant_id=b.id
+           WHERE a.role='operator' LIMIT 1`,
+        )
+        .get();
+      if (!operator) return null;
+      return {
+        tenantId: operator.id,
+        authMethod: "clerk",
+        user: {
+          id: operator.id,
+          businessName: operator.name,
+          phone: operator.owner_phone,
+          phoneVerified: Boolean(operator.phone_verified),
+          role: "operator",
+        },
+      };
+    }
     const pending = db
       .prepare(
         `SELECT b.id,b.name,b.owner_phone,b.phone_verified,a.role

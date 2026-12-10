@@ -15,6 +15,7 @@ import { openDatabase } from "../src/db.mjs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { request as httpRequest } from "node:http";
 
 const profile = {
   name: "Betrieb Nord",
@@ -165,6 +166,44 @@ test("Clerk owner invitations return to the invitation page", async (t) => {
   const page = await realFetch(`${origin}/accept-invitation?__clerk_ticket=fixture`);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /src="\/app.js"/);
+});
+
+test("Clerk redirects can open app documents while cross-site API requests remain blocked", async (t) => {
+  const { origin } = await setup(t);
+  const navigationHeaders = {
+    "sec-fetch-site": "cross-site",
+    "sec-fetch-mode": "navigate",
+    "sec-fetch-dest": "document",
+  };
+  const request = (path, method = "GET", headers = {}) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest(origin + path, {
+        method,
+        headers: { ...navigationHeaders, ...headers },
+      }, (response) => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk) => { body += chunk; });
+        response.on("end", () => resolve({ status: response.statusCode, body }));
+        response.on("error", reject);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  for (const path of ["/", "/admin", "/accept-invitation?__clerk_ticket=fixture"]) {
+    const response = await request(path);
+    assert.equal(response.status, 200, path);
+    assert.match(response.body, /src="\/app.js"/);
+  }
+  assert.equal((await request("/", "HEAD")).status, 200);
+  for (const path of ["/api", "/api/health", "/api/auth/config", "/api/session", "/api/state"]) {
+    assert.equal((await request(path)).status, 403, path);
+  }
+  assert.equal((await request("/accept-invitation", "POST")).status, 403);
+  assert.equal((await request("/", "GET", { "sec-fetch-dest": "iframe" })).status, 403);
+  assert.equal((await request("/", "GET", { "sec-fetch-mode": "cors" })).status, 403);
+  assert.equal((await request("/", "GET", { Origin: "https://untrusted.example" })).status, 403);
+  assert.equal((await request("/", "GET", { Host: "untrusted.example" })).status, 403);
 });
 
 test("private operator creates two isolated businesses and owners enroll only with single-use invitations", async (t) => {

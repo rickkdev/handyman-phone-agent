@@ -333,14 +333,15 @@ function renderAdminAuth() {
 }
 function renderClerkInvite() {
   const ticket = new URLSearchParams(location.search).get("__clerk_ticket");
-  const view = !ticket ? "missing" : !clerk ? "unavailable" :
+  const pending = clerk?.session?.status === "pending";
+  const view = !ticket && !pending ? "missing" : !clerk ? "unavailable" :
     clerk.isSignedIn ? `signed-in:${session?.user?.role || "unlinked"}` : "signed-out";
   if (clerkInviteView === view) return;
   clerkInviteView = view;
   $("#app").innerHTML =
     '<main class="invite-page" id="content"><section class="card auth-box"><span class="eyebrow">Ihr privater Zugang</span><h1>Einladung annehmen</h1><div id="clerk-invite-content"></div></section></main>';
   const content = $("#clerk-invite-content");
-  if (!ticket) {
+  if (!ticket && !pending) {
     content.innerHTML = '<p>Der Einladungslink fehlt. Öffnen Sie den vollständigen Link aus Ihrer Einladung.</p><a class="btn secondary" href="/">Zur Startseite</a>';
     return;
   }
@@ -359,9 +360,9 @@ function renderClerkInvite() {
     return;
   }
   content.innerHTML = '<p>Richten Sie Ihren persönlichen Zugang mit der eingeladenen E-Mail-Adresse ein.</p><div id="clerk-invitation"></div>';
-  clerk.mountSignIn($("#clerk-invitation"), {
-    forceRedirectUrl: "/",
-    signUpForceRedirectUrl: "/",
+  clerk.mountSignUp($("#clerk-invitation"), {
+    forceRedirectUrl: `${location.origin}/`,
+    signInForceRedirectUrl: `${location.origin}/`,
   });
 }
 function renderInvite() {

@@ -194,13 +194,13 @@ test("signed-out Clerk invitation mounts enrollment once and keeps the ticket wh
   const { run, node } = ui(async () => Response.json({ user: null }), {
     pathname: "/accept-invitation", search: "?__clerk_ticket=fixture-invite",
   });
-  run('globalThis.mounts = []; clerk = {isSignedIn:true, signOut: async () => { clerk.isSignedIn = false; }, mountSignIn: (node, options) => mounts.push(options)}');
+  run('globalThis.mounts = []; clerk = {isSignedIn:true, signOut: async () => { clerk.isSignedIn = false; }, mountSignUp: (node, options) => mounts.push(options)}');
   await run("init()");
   await node("#clerk-invite-sign-out").onclick();
   await run("init()");
   assert.equal(run("mounts.length"), 1);
   assert.deepEqual(JSON.parse(run("JSON.stringify(mounts[0])")), {
-    forceRedirectUrl: "/", signUpForceRedirectUrl: "/",
+    forceRedirectUrl: "http://127.0.0.1/", signInForceRedirectUrl: "http://127.0.0.1/",
   });
   assert.equal(run("location.search"), "?__clerk_ticket=fixture-invite");
   assert.match(node("#clerk-invite-content").innerHTML, /clerk-invitation/);
@@ -222,8 +222,33 @@ test("invitation page without a ticket explains that a valid link is needed", as
   const { run, node } = ui(async () => Response.json({ user: null }), {
     pathname: "/accept-invitation",
   });
-  run('clerk = {isSignedIn:false, mountSignIn: () => {throw Error("missing invitation");}}');
+  run('clerk = {isSignedIn:false, mountSignUp: () => {throw Error("missing invitation");}}');
   await run("init()");
   assert.match(node("#clerk-invite-content").innerHTML, /Einladungslink fehlt/);
   assert.doesNotMatch(node("#clerk-invite-content").innerHTML, /clerk-invitation/);
+});
+
+test("Clerk invitation continues pending session tasks after the ticket is consumed", async () => {
+  const { run, node } = ui(async () => Response.json({ user: null }), {
+    pathname: "/accept-invitation", search: "?__clerk_status=sign_up",
+    hash: "#/tasks/choose-organization",
+  });
+  run('globalThis.mounts = []; clerk = {isSignedIn:false, session:{status:"pending",currentTask:{key:"choose-organization"}}, mountSignUp: (node, options) => mounts.push(options)}');
+  await run("init()");
+  await run("renderSession()");
+  assert.equal(run("mounts.length"), 1);
+  assert.match(node("#clerk-invite-content").innerHTML, /clerk-invitation/);
+  assert.doesNotMatch(node("#clerk-invite-content").innerHTML, /Einladungslink fehlt/);
+});
+
+test("consuming the Clerk invitation ticket keeps mounted enrollment during pending tasks", async () => {
+  const { run, node } = ui(async () => Response.json({ user: null }), {
+    pathname: "/accept-invitation", search: "?__clerk_ticket=fixture-invite",
+  });
+  run('globalThis.mounts = []; clerk = {isSignedIn:false, mountSignUp: (node, options) => mounts.push(options)}');
+  await run("init()");
+  run('location.search = "?__clerk_status=sign_up"; clerk.session = {status:"pending",currentTask:{key:"choose-organization"}}');
+  await run("renderSession()");
+  assert.equal(run("mounts.length"), 1);
+  assert.match(node("#clerk-invite-content").innerHTML, /clerk-invitation/);
 });

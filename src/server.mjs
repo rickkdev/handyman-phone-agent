@@ -434,7 +434,13 @@ export function createApp(config) {
         ].includes(request.headers.origin)
       )
         fail(403, "Diese Herkunft ist nicht zugelassen.");
-      if (request.headers["sec-fetch-site"] === "cross-site")
+      const pageNavigation =
+        ["GET", "HEAD"].includes(method) &&
+        path !== "/api" &&
+        !path.startsWith("/api/") &&
+        request.headers["sec-fetch-mode"] === "navigate" &&
+        request.headers["sec-fetch-dest"] === "document";
+      if (request.headers["sec-fetch-site"] === "cross-site" && !pageNavigation)
         fail(403, "Websiteübergreifende Anfrage abgewiesen.");
       if (
         config.production &&

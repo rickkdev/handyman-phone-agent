@@ -42,6 +42,7 @@ async function setup(t, overrides = {}, voiceFetch = async () => {
     return { status: response.status, data: await response.json(), headers: response.headers };
   };
   const owner = async (digit = 1, approved = true) => {
+    app.db.prepare("INSERT INTO website_allowlist VALUES(?,?)").run(`owner${digit}@example.invalid`, new Date().toISOString());
     const result = await request("/api/auth/register", "POST", {
       businessName: `Browserbetrieb ${digit}`, phone: `+491511000000${digit}`,
       email: `owner${digit}@example.invalid`, password: "fixture-browser-password",

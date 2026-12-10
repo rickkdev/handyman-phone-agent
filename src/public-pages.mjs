@@ -111,7 +111,7 @@ export function renderPublicDocument(template, path, origin, { publicOnly = fals
     <meta name="twitter:image:alt" content="buerohelfer.ai. KI-Telefonempfang fürs Handwerk." />`;
   return template.replace("<!-- page-head -->", head)
     .replace("<!-- page-content -->", body)
-    .replace("<!-- page-script -->", path === "/" && !publicOnly ? '<script type="module" src="/app.js"></script>' : "");
+    .replace("<!-- page-script -->", !publicOnly ? '<script type="module" src="/app.js"></script>' : "");
 }
 
 export function renderAppDocument(template) {

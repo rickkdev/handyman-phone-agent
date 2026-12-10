@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { createApp } from "../src/server.mjs";
@@ -10,7 +10,12 @@ async function site(t, publicOrigin = "https://buerohelfer.ai") {
     privateEnrollment: true, enforceLifecycle: true, voiceEnabled: false, deliveryEnabled: false });
   const origin = await app.listen();
   t.after(() => app.close());
-  return (path, options) => fetch(origin + path, options);
+  const login = await fetch(origin + "/api/auth/login", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "operator@example.invalid", password: "fixture-public-site-password" }),
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  return (path, options = {}) => fetch(origin + path, { ...options, headers: { Cookie: cookie, ...options.headers } });
 }
 
 function checkMetadata(html, path, origin = "https://buerohelfer.ai") {
@@ -26,17 +31,17 @@ function checkMetadata(html, path, origin = "https://buerohelfer.ai") {
   assert.doesNotMatch(html, /<!-- page-|wird geladen/);
 }
 
-test("public documents expose actual content and share metadata without executing JavaScript", async (t) => {
+test("approved accounts receive documents with content and metadata", async (t) => {
   const get = await site(t);
   for (const [path, heading] of [["/", "Ein Anruf kommt"], ["/impressum", "Impressum"], ["/datenschutz", "Datenschutzerklärung"], ["/agb", "Allgemeine Geschäftsbedingungen"]]) {
     const response = await get(path);
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get("x-robots-tag"), null);
+    assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
     assert.match(response.headers.get("content-type"), /^text\/html/);
     const html = await response.text();
     checkMetadata(html, path);
     assert.ok(html.includes(heading));
-    if (path !== "/") assert.doesNotMatch(html, /src="\/app.js"/);
+    assert.match(html, /src="\/app.js"/);
   }
   const imprint = await (await get("/impressum")).text();
   for (const fact of ["LunikLabs GmbH", "Neuer Wall 10", "20354 Hamburg", "Marcel Kuhs", "HRB 172474", "DE352562291", "§ 5 DDG", "info@luniklabs.com"]) assert.ok(imprint.includes(fact));
@@ -52,12 +57,12 @@ test("canonical and crawl files use configured origin and exclude private pages"
   const get = await site(t, origin);
   checkMetadata(await (await get("/datenschutz", { headers: { Host: "attacker.example" } })).text(), "/datenschutz", origin);
   const xml = await (await get("/sitemap.xml")).text();
-  assert.equal((xml.match(/<loc>/g) || []).length, 4);
-  assert.ok(xml.includes(`<loc>${origin}/impressum</loc>`));
+  assert.equal((xml.match(/<loc>/g) || []).length, 0);
+
   assert.doesNotMatch(xml, /login|admin|hero-options|accept-invitation/);
   const robots = await get("/robots.txt");
   assert.match(robots.headers.get("content-type"), /^text\/plain/);
-  assert.ok((await robots.text()).includes(`Sitemap: ${origin}/sitemap.xml`));
+  assert.equal(await robots.text(), "User-agent: *\nDisallow: /\n");
   for (const path of ["/login", "/admin", "/accept-invitation", "/hero-options", "/logo-options.html", "/api/health"]) {
     const response = await get(path);
     assert.equal(response.status, 200, path);
@@ -93,36 +98,8 @@ test("share image and browser icons are available with declared dimensions and M
   assert.equal((await manifest.json()).name, "buerohelfer.ai");
 });
 
-test("Vercel build contains only public static files with working local assets and legal links", async () => {
-  execFileSync(process.execPath, ["scripts/build-landing.mjs"]);
-  const files = await readdir("dist-landing");
-  assert.doesNotMatch(files.join(" "), /app\.js|ui\.js|landing\.js|login|admin|\.env|sqlite|hero-options|logo-options/);
-  for (const path of ["/", "/impressum", "/datenschutz", "/agb"]) {
-    const html = await readFile(`dist-landing/${path === "/" ? "index" : path.slice(1)}.html`, "utf8");
-    checkMetadata(html, path);
-    assert.doesNotMatch(html, /<script[^>]+src=|auth-form|clerk\.com\/npm/);
-    for (const match of html.matchAll(/(?:src|href)="(\/[^"#?]*)"/g)) {
-      const target = match[1];
-      if (target === "/login") continue;
-      const filename = target === "/" ? "index.html" : target.slice(1).includes(".") ? target.slice(1) : `${target.slice(1)}.html`;
-      assert.ok(files.includes(filename), `${path} links to missing ${filename}`);
-    }
-  }
-  const home = await readFile("dist-landing/index.html", "utf8");
-  assert.match(home, /Demo vereinbaren/);
-  assert.match(home, /href="\/login">Anmelden/);
-  assert.match(home, /Mehr Details im Dashboard/);
-  assert.match(home, /Lisa Bergmann meldet/);
-  assert.ok(files.includes("workshop-depth.webp"));
-  assert.match(home, /class="landing-page approved-landing"/);
-  assert.match(home, /href="\/landing\.css"/);
-  assert.match(home, /class="closing-legal"/);
-  assert.ok(files.includes("landing.css"));
-  const notFound = await readFile("dist-landing/404.html", "utf8");
-  assert.match(notFound, /noindex, nofollow/);
-  assert.match(notFound, /Seite nicht gefunden/);
-  const vercel = JSON.parse(await readFile("vercel.json", "utf8"));
-  assert.equal(vercel.outputDirectory, "dist-landing");
-  assert.equal(vercel.cleanUrls, true);
-  assert.ok(vercel.redirects.some((route) => route.source === "/login" && route.destination === "/"));
+test("static export refuses to publish the private website", async () => {
+  assert.throws(() => execFileSync(process.execPath, ["scripts/build-landing.mjs"], { stdio: "pipe" }),
+    /requires login and cannot be exported/);
+  await assert.rejects(readdir("dist-landing"), { code: "ENOENT" });
 });

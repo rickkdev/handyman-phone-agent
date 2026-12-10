@@ -184,28 +184,8 @@ try {
     const health = await response.json();
     assert.equal(health.ok, true);
     await page.goto(origin);
-    assert.equal(await page.locator("#auth-form").count(), 0);
-    assert.equal(
-      await page.getByRole("link", { name: "Demo vereinbaren" }).getAttribute("href"),
-      "https://calendly.com/mail-rick/30min",
-    );
-    const workshop = page.locator(".workshop-image");
-    await workshop.scrollIntoViewIfNeeded();
-    await workshop.evaluate((image) => image.decode());
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    assert.equal(await workshop.evaluate((image) => getComputedStyle(image).animationName), "none");
-    assert.equal(await page.locator(".workshop-copy").evaluate((copy) => getComputedStyle(copy).opacity), "1");
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    const parallaxBefore = await workshop.evaluate((image) => getComputedStyle(image).transform);
-    await page.mouse.wheel(0, 180);
-    await page.waitForFunction((before) => getComputedStyle(document.querySelector(".workshop-image")).transform !== before, parallaxBefore);
-    await page.screenshot({ path: join(evidence, "landing-workshop.png") });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await workshop.scrollIntoViewIfNeeded();
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    await page.screenshot({ path: join(evidence, "landing-workshop-mobile.png") });
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.getByRole("link", { name: "Anmelden", exact: true }).click();
+    assert.equal(new URL(page.url()).pathname, "/login");
+    assert.equal(await page.locator(".landing-hero").count(), 0);
     await page.locator("#auth-form").waitFor();
     assert.equal(new URL(page.url()).pathname, "/login");
     assert.equal(await page.getByRole("link", { name: "Demo vereinbaren" }).getAttribute("href"), "https://calendly.com/mail-rick/30min");
@@ -233,6 +213,31 @@ try {
     await page.locator("#create-business-form").waitFor();
     assert.equal(new URL(page.url()).pathname, "/");
   });
+  await page.goto(origin);
+  await page.locator(".landing-hero").waitFor();
+    const workshop = page.locator(".workshop-image");
+    await workshop.scrollIntoViewIfNeeded();
+    await workshop.evaluate((image) => image.decode());
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await workshop.evaluate((image) => getComputedStyle(image).animationName), "none");
+    assert.equal(await page.locator(".workshop-copy").evaluate((copy) => getComputedStyle(copy).opacity), "1");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const parallaxBefore = await workshop.evaluate((image) => getComputedStyle(image).transform);
+    await page.mouse.wheel(0, 180);
+    await page.waitForFunction((before) => getComputedStyle(document.querySelector(".workshop-image")).transform !== before, parallaxBefore);
+    await page.screenshot({ path: join(evidence, "landing-workshop.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await workshop.scrollIntoViewIfNeeded();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.screenshot({ path: join(evidence, "landing-workshop-mobile.png") });
+    await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${origin}/Admin`);
+  await page.locator("#website-access-form").waitFor();
+  await page.locator('#website-access-form input[name="email"]').fill("visitor@example.invalid");
+  await responseAfter(page, "/api/operator/website-access", () => page.locator('#website-access-form button[type="submit"]').click());
+  await page.locator('[data-revoke-email="visitor@example.invalid"]').waitFor();
+  await responseAfter(page, "/api/operator/website-access", () => page.locator('[data-revoke-email="visitor@example.invalid"]').click());
+  await page.getByText("Noch keine E-Mail-Adressen freigegeben.").waitFor();
   const businesses = [];
   await step("two businesses", async () => {
     for (const [index, name] of [

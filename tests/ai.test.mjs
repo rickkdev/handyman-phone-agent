@@ -195,11 +195,13 @@ test("an HTTP profile edit during AI inference wins and the stale AI result is d
   const origin = await app.listen(0);
   t.after(() => app.close());
   const realFetch = globalThis.fetch;
+  app.db.prepare("INSERT INTO website_allowlist VALUES(?,?)").run("race@example.invalid", new Date().toISOString());
   const registered = await realFetch(origin + "/api/auth/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       businessName: "Rennprüfung",
+      email: "race@example.invalid",
       phone: "+4917000002222",
       password: "synthetisches-test-passwort",
     }),

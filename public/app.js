@@ -26,7 +26,7 @@ let session,
   recordedBlob;
 let audioGeneration = 0,
   audioUrl = null;
-const adminPath = location.pathname === "/admin";
+const adminPath = location.pathname.toLowerCase() === "/admin";
 const clerkInvitePath =
   location.pathname === "/accept-invitation" ||
   /[?&]__clerk_ticket=/.test(location.search);
@@ -135,6 +135,7 @@ async function refresh() {
   if (session?.user?.role === "operator" && !selectedBusiness) {
     const next = await api("/api/operator");
     if (owner !== session?.user?.id) return;
+    next.websiteAccess = (await api("/api/operator/website-access")).emails;
     operatorState = next;
     renderOperator();
     return;
@@ -146,12 +147,11 @@ async function refresh() {
   state = next;
   render();
 }
-function publicLanding() {
-  return location.pathname === "/" &&
-    ["", "#content", "#vorteile", "#so-funktionierts"].includes(location.hash) && !clerkInvitePath;
+function websitePage() {
+  return !clerkInvitePath && (["/impressum", "/datenschutz", "/agb"].includes(location.pathname) ||
+    (location.pathname === "/" && ["", "#content", "#vorteile", "#so-funktionierts", "#fragen"].includes(location.hash)));
 }
 async function init() {
-  if (publicLanding()) return;
   document.querySelector('meta[name="robots"]')?.setAttribute("content", "noindex, nofollow");
   try {
     const auth = await api("/api/auth/config");
@@ -164,12 +164,32 @@ async function init() {
   }
 }
 async function renderSession() {
+  if (websitePage()) {
+    if (!session?.user) location.replace("/login");
+    const accountLink = $(".option-login");
+    if (session?.user?.role === "visitor" && accountLink) {
+      accountLink.textContent = "Abmelden";
+      accountLink.href = "/login";
+      accountLink.onclick = async event => {
+        event.preventDefault();
+        try {
+          await clerk.signOut();
+          location.replace("/login");
+        } catch (error) {
+          toast(error.message);
+        }
+      };
+    }
+    return;
+  }
   if (clerkInvitePath) renderClerkInvite();
   else if (adminPath) {
     if (session?.user?.role === "operator") await refresh();
     else renderAdminAuth();
   } else if (location.hash.startsWith("#invite=")) renderInvite();
-  else if (session?.user) {
+  else if (session?.user?.role === "visitor") {
+    location.replace("/");
+  } else if (session?.user) {
     if (location.pathname === "/login") {
       page = "overview";
       history.replaceState(null, "", "/#overview");
@@ -203,8 +223,8 @@ async function loadClerk(publishableKey) {
   });
 }
 window.addEventListener("hashchange", () => {
-  if (publicLanding()) {
-    if (session?.user) location.reload();
+  if (websitePage()) {
+    if (!session?.user) location.replace("/login");
     return;
   }
   if (!session) { init(); return; }
@@ -216,6 +236,7 @@ window.addEventListener("hashchange", () => {
   else if (location.hash.startsWith("#invite=")) renderInvite();
   else if (session?.user?.role === "operator" && !selectedBusiness)
     renderOperator();
+  else if (session?.user?.role === "visitor") location.replace("/");
   else if (session?.user) render();
   else renderAuth();
 });
@@ -236,7 +257,8 @@ function renderAuth() {
   }
   if (location.pathname === "/login") return renderLogin();
   document.title = "buerohelfer.ai · Telefonempfang fürs Handwerk";
-  $("#app").innerHTML = landingPage();
+  history.replaceState(null, "", "/login");
+  renderLogin();
 }
 function renderLogin() {
   if (clerkSignInView?.element.isConnected &&
@@ -250,8 +272,8 @@ function renderLogin() {
         <main class="login-content" id="content">
           <span class="eyebrow">Ihr Betriebsbereich</span>
           <h1>Willkommen zurück.</h1>
-          <p class="login-intro">Ein guter Empfang beginnt hier. Melden Sie sich an, um Ihre Anliegen und Rückrufe im Blick zu behalten.</p>
-          <div class="auth-box">${session?.enrollmentMode === "public" ? `<div class="auth-tabs" role="tablist" aria-label="Kontozugang"><button role="tab" aria-selected="${authMode === "register"}" class="${authMode === "register" ? "active" : ""}" data-auth="register">Konto erstellen</button><button role="tab" aria-selected="${authMode === "login"}" class="${authMode === "login" ? "active" : ""}" data-auth="login">Anmelden</button></div>` : '<p class="notice small">Privater Zugang</p>'}<form id="auth-form">${authMode === "register" ? '<label class="field">Wie heißt Ihr Betrieb?<input name="businessName" placeholder="z. B. Meisterbetrieb Bergmann" required maxlength="120" autocomplete="organization"></label><label class="field">Ihre Kontakt-Mobilnummer<input name="phone" type="tel" placeholder="+491701234567" required autocomplete="tel"></label>' : ""}<label class="field">Ihre E-Mail-Adresse<input name="email" type="email" placeholder="name@ihr-betrieb.de" required maxlength="254" autocomplete="username"><span class="hint">Verwenden Sie die E-Mail-Adresse Ihrer Einladung.</span></label><label class="field">Passwort<input name="password" type="password" placeholder="Mindestens 12 Zeichen" required minlength="12" autocomplete="${authMode === "register" ? "new-password" : "current-password"}"></label><div id="auth-error" role="alert"></div><button class="btn" type="submit">${authMode === "register" ? "Betrieb einrichten" : "Anmelden"}${icon("arrow")}</button></form><p class="privacy-note">Melden Sie sich mit Ihrem persönlichen Zugang an.</p></div>
+          <p class="login-intro">Melden Sie sich mit einer freigegebenen E-Mail-Adresse an, um die Website zu sehen.</p>
+          <div class="auth-box">${session?.enrollmentMode === "public" ? `<div class="auth-tabs" role="tablist" aria-label="Kontozugang"><button role="tab" aria-selected="${authMode === "register"}" class="${authMode === "register" ? "active" : ""}" data-auth="register">Konto erstellen</button><button role="tab" aria-selected="${authMode === "login"}" class="${authMode === "login" ? "active" : ""}" data-auth="login">Anmelden</button></div>` : '<p class="notice small">Privater Zugang</p>'}<form id="auth-form">${authMode === "register" ? '<label class="field">Wie heißt Ihr Betrieb?<input name="businessName" placeholder="z. B. Meisterbetrieb Bergmann" required maxlength="120" autocomplete="organization"></label><label class="field">Ihre Kontakt-Mobilnummer<input name="phone" type="tel" placeholder="+491701234567" required autocomplete="tel"></label>' : ""}<label class="field">Ihre E-Mail-Adresse<input name="email" type="email" placeholder="name@ihr-betrieb.de" required maxlength="254" autocomplete="username"><span class="hint">Verwenden Sie eine vom Betreiber freigegebene E-Mail-Adresse.</span></label><label class="field">Passwort<input name="password" type="password" placeholder="Mindestens 12 Zeichen" required minlength="12" autocomplete="${authMode === "register" ? "new-password" : "current-password"}"></label><div id="auth-error" role="alert"></div><button class="btn" type="submit">${authMode === "register" ? "Betrieb einrichten" : "Anmelden"}${icon("arrow")}</button></form><p class="privacy-note">Melden Sie sich mit Ihrem persönlichen Zugang an.</p></div>
           <div class="login-invitation"><p>Noch kein Kunde?<span>Vereinbaren Sie einen Demo-Anruf. Im Gespräch klären wir die Einrichtung und Ihren Zugang.</span></p><a class="login-demo" href="${demoBookingUrl}" target="_blank" rel="noopener noreferrer">Demo vereinbaren ${icon("arrow")}</a></div>
         </main>
         <footer class="login-footer">${icon("shield")} Persönlicher Zugang für Ihren Betrieb</footer>${legalLinks}
@@ -275,12 +297,14 @@ function renderLogin() {
     const box = $(".auth-box");
     box.replaceChildren(mount);
     if (clerk.isSignedIn && !session?.user) {
-      mount.innerHTML = '<p class="notice amber">Dieses Konto hat noch keinen freigegebenen Betrieb.</p><button class="btn secondary compact" id="clerk-sign-out">Anderes Konto verwenden</button>';
+      mount.innerHTML = '<p class="notice amber">Diese E-Mail-Adresse ist noch nicht für die Website freigegeben. Bitte bitten Sie den Betreiber um Freigabe.</p><button class="btn secondary compact" id="clerk-sign-out">Anderes Konto verwenden</button>';
       $("#clerk-sign-out").onclick = async () => {
         await clerk.signOut();
         renderAuth();
       };
-    } else clerk.mountSignIn(mount);
+    } else if (new URLSearchParams(location.search).has("sign-up")) {
+      clerk.mountSignUp(mount, { signInUrl: "/login", forceRedirectUrl: "/login" });
+    } else clerk.mountSignIn(mount, { signUpUrl: "/login?sign-up=1", forceRedirectUrl: "/login" });
     return;
   }
   $("#auth-form").onsubmit = async (e) => {
@@ -307,11 +331,7 @@ function renderAdminAuth() {
   document.title = "Betreiberzugang · buerohelfer.ai";
   if (clerkSignInView?.element.isConnected &&
       clerkSignInView.signedIn === clerk?.isSignedIn) return;
-  if (!clerk) {
-    $("#app").innerHTML =
-      `<main class="invite-page" id="content"><section class="card auth-box"><header class="access-brand">${brand.replace("#overview", "/")}</header><h1>Betreiberzugang</h1><p>Die Anmeldung ist gerade nicht verfügbar.</p><a class="btn secondary" href="/">Zur Startseite</a></section></main>`;
-    return;
-  }
+  if (!clerk) return renderLogin();
   $("#app").innerHTML =
     `<main class="invite-page" id="content"><section class="card auth-box"><header class="access-brand">${brand.replace("#overview", "/")}</header><h1>Betreiberzugang</h1><p>Melden Sie sich mit dem freigegebenen Betreiberkonto an.</p><div id="clerk-admin-sign-in"></div><a class="small muted" href="/">Zur Kundenseite</a></section></main>`;
   const mount = $("#clerk-admin-sign-in");
@@ -412,6 +432,36 @@ function renderOperator() {
   const businesses = operatorState.businesses || [];
   $("#app").innerHTML =
     `<main class="operator-main" id="content" tabindex="-1"><header class="operator-header">${brand}<div class="actions"><span class="tag grey">Betreiberbereich</span><button class="btn secondary compact" id="operator-refresh">Aktualisieren</button><button class="icon-btn" id="operator-logout" aria-label="Abmelden">${icon("logout")}</button></div></header>${heading("Ihre Betriebe", "Gemeinsam einrichten, Wissen freigeben, Anschluss prüfen und manuell aktivieren.")}<div class="notice small">Vertrag und Zahlung verwalten Sie separat. Aktivierung ist Ihre Entscheidung. Eine lokale Nummernzuordnung beweist noch keine echte Verbindung. Pausieren stoppt neue KI-Anrufe, ändert aber keine Rufumleitung beim Kunden.</div><div class="operator-layout"><section class="card"><h2>Betrieb anlegen</h2><form id="create-business-form"><label class="field">Betriebsname<input name="businessName" maxlength="180" autocomplete="organization" required></label><label class="field">Inhaber-Mobilnummer<input name="phone" type="tel" placeholder="+491701234567" required></label><label class="check"><input type="checkbox" name="ownerVerified">Identität des Inhabers unabhängig geprüft</label><p class="small muted">Zum Beispiel im persönlichen Gespräch mit dem tatsächlichen Inhaber. Eine eingetragene Nummer allein ist keine Identitätsprüfung.</p><button class="btn" type="submit">Privaten Betrieb anlegen</button><p class="form-status" id="operator-error" role="alert"></p></form><hr class="divider"><h2>Betriebszustand</h2><div id="operator-operations" class="small muted">${operatorOperations(operatorState.operations)}</div></section><div class="stack">${businesses.map(operatorBusinessCard).join("") || '<section class="card"><h2>Noch kein Betrieb angelegt</h2><p class="small muted">Legen Sie Ihren ersten Betrieb an und prüfen Sie das Wissen gemeinsam mit dem Inhaber.</p></section>'}</div></div></main>`;
+  const access = document.createElement("section");
+  access.className = "card website-access";
+  access.innerHTML = `<h2>Website-Zugang</h2><p class="small muted">Nur angemeldete Personen mit freigegebener E-Mail-Adresse können die Website sehen. Der Betreiber behält immer Zugang. Eine Freigabe gewährt keinen Zugriff auf Betriebsdaten.</p><form id="website-access-form"><label class="field">E-Mail-Adresse freigeben<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="name@beispiel.de"></label><button class="btn compact" type="submit">E-Mail freigeben</button><p id="website-access-error" class="form-status" role="alert"></p></form><div id="website-access-list">${(operatorState.websiteAccess || []).map(entry => `<div class="booking-row"><span>${esc(entry.email)}</span><button class="btn secondary compact" data-revoke-email="${esc(entry.email)}" type="button">Zugang entziehen</button></div>`).join("") || '<p class="small muted">Noch keine E-Mail-Adressen freigegeben.</p>'}</div>`;
+  $(".operator-layout").before(access);
+  $("#website-access-form").onsubmit = async event => {
+    event.preventDefault();
+    const button = event.target.querySelector("button");
+    button.disabled = true;
+    try {
+      await api("/api/operator/website-access", { email: new FormData(event.target).get("email") });
+      await refresh();
+      toast("Website-Zugang freigegeben.");
+    } catch (error) {
+      $("#website-access-error").textContent = error.message;
+      button.disabled = false;
+    }
+  };
+  document.querySelectorAll("[data-revoke-email]").forEach(button => {
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        await api("/api/operator/website-access", { email: button.dataset.revokeEmail }, "DELETE");
+        await refresh();
+        toast("Website-Zugang entzogen.");
+      } catch (error) {
+        toast(error.message);
+        button.disabled = false;
+      }
+    };
+  });
   const ownerEmail = document.createElement("label");
   ownerEmail.className = "field";
   ownerEmail.innerHTML = 'Inhaber-E-Mail<input name="email" type="email" autocomplete="email" required maxlength="254">';

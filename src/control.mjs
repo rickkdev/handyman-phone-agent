@@ -1,3 +1,4 @@
+import { websiteApproved } from "./website-access.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { register, passwordHash, createSession } from "./auth.mjs";
 import { transaction } from "./db.mjs";
@@ -137,6 +138,7 @@ export function provisionBusiness(db, config, actor, input) {
     db.prepare(
       "INSERT INTO business_access(tenant_id,owner_verified,updated_at) VALUES(?,?,?)",
     ).run(id, input.ownerVerified === true ? 1 : 0, now());
+    db.prepare("INSERT INTO website_allowlist VALUES(?,?) ON CONFLICT(email) DO NOTHING").run(ownerEmail, now());
     audit(
       db,
       actor,
@@ -165,6 +167,8 @@ export function acceptInvite(db, input) {
       .get(hash(input.token), Date.now());
     if (!invite) fail(403, "Die Einladung ist ungültig oder abgelaufen.");
     const business = ownerBusiness(db, invite.tenant_id);
+    if (!websiteApproved(db, business.owner_email))
+      fail(403, "Diese E-Mail-Adresse ist noch nicht für die Website freigegeben.");
     db.prepare("UPDATE invitations SET used_at=? WHERE token_hash=?").run(
       now(),
       invite.token_hash,

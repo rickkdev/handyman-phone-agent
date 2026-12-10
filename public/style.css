@@ -2589,3 +2589,7 @@ dialog::backdrop {
 #demo-voice-end[hidden], #demo-voice-retry[hidden] { display: none; }
 #demo-voice-status { min-height: 3em; margin: 20px 0; }
 #demo-voice-status[data-state="error"] { color: #a53131; }
+
+.website-access { margin-bottom: 24px; }
+.website-access .booking-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.website-access .booking-row > span { min-width: 0; overflow-wrap: anywhere; }

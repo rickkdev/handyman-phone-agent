@@ -194,10 +194,10 @@ test("Clerk redirects can open app documents while cross-site API requests remai
     });
   for (const path of ["/", "/admin", "/accept-invitation?__clerk_ticket=fixture"]) {
     const response = await request(path);
-    assert.equal(response.status, 200, path);
-    assert.match(response.body, /src="\/app.js"/);
+    assert.equal(response.status, path === "/" ? 303 : 200, path);
+    if (path !== "/") assert.match(response.body, /src="\/app.js"/);
   }
-  assert.equal((await request("/", "HEAD")).status, 200);
+  assert.equal((await request("/", "HEAD")).status, 303);
   for (const path of ["/api", "/api/health", "/api/auth/config", "/api/session", "/api/state"]) {
     assert.equal((await request(path)).status, 403, path);
   }
@@ -788,4 +788,27 @@ test("operator can configure a customer's WhatsApp recipient and cannot provisio
   );
   assert.equal((await admin(route, "POST", { phone: "+4915444444444" })).status, 409);
   assert.equal((await admin(`/api/operator/businesses/${a.business.id}/state`)).data.whatsapp.recipient, recipient);
+});
+
+test("website approvals require operator CSRF and revocation also blocks existing local sessions", async (t) => {
+  const { app, origin, admin, provision, operator, request } = await setup(t);
+  const entry = await provision();
+  const email = entry.business.email;
+  const enrolled = await request("/api/auth/accept-invite", "POST", {
+    token: entry.invite.token, password: "fixture-owner-password",
+  });
+  assert.equal(enrolled.status, 200);
+  const owner = { cookie: enrolled.headers.get("set-cookie").split(";")[0], csrf: enrolled.data.csrfToken };
+  assert.equal((await request("/api/state", "GET", undefined, owner)).status, 200);
+  assert.equal((await request("/api/operator/website-access", "GET", undefined, owner)).status, 403);
+  assert.equal((await request("/api/operator/website-access", "POST", { email: "csrf@example.invalid" }, { cookie: operator.cookie })).status, 403);
+  assert.equal(app.db.prepare("SELECT email FROM website_allowlist WHERE email=?").get("csrf@example.invalid"), undefined);
+  assert.equal((await admin("/api/operator/website-access", "DELETE", { email })).status, 200);
+  assert.equal((await request("/api/state", "GET", undefined, owner)).status, 401);
+  const page = await fetch(origin + "/", { headers: { Cookie: owner.cookie }, redirect: "manual" });
+  assert.equal(page.status, 303);
+  assert.equal((await request("/api/auth/login", "POST", { email, password: "fixture-owner-password" })).status, 403);
+  assert.equal((await request("/api/auth/accept-invite", "POST", { token: entry.invite.token, password: "fixture-owner-password" })).status, 403);
+  assert.equal((await admin("/api/operator/website-access", "POST", { email })).status, 200);
+  assert.equal((await request("/api/state", "GET", undefined, owner)).status, 200);
 });

@@ -60,7 +60,7 @@ function profileUI({
         selector === "[name=calendarDay]" ? weekdays : [],
     },
     window: { addEventListener() {}, MediaRecorder },
-    location: { hash: "#profile" },
+    location: { hash: "#profile", pathname: "/" },
     navigator: { mediaDevices: { getUserMedia } },
     setTimeout() {},
     clearTimeout() {},

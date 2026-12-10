@@ -78,6 +78,7 @@ async function setup(t, overrides = {}) {
     number = "+4915111111111",
     name = "Meisterbetrieb Nord",
   ) => {
+    app.db.prepare("INSERT INTO website_allowlist VALUES(?,?) ON CONFLICT(email) DO NOTHING").run(`owner-${number.replace(/\D/g, "")}@example.invalid`, new Date().toISOString());
     const registered = await unauth("/api/auth/register", "POST", {
       businessName: name,
       email: `owner-${number.replace(/\D/g, "")}@example.invalid`,
@@ -583,11 +584,13 @@ test("sessions, profiles and callback requests persist across a real database re
   const first = createApp(config),
     origin = await first.listen(0);
   apps.push(first);
+  first.db.prepare("INSERT INTO website_allowlist VALUES(?,?)").run("persistent@example.invalid", new Date().toISOString());
   const registered = await fetch(origin + "/api/auth/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       businessName: "Persistent",
+      email: "persistent@example.invalid",
       phone: "+4915777777777",
       password: "a-persistent-password",
     }),
@@ -1088,6 +1091,7 @@ test("WhatsApp recipient setup is tenant-scoped and changing it revokes old acce
   assert.equal((await a.request("/api/whatsapp/recipient", "POST", { phone: recipient })).data.changed, false);
   assert.equal((await a.request("/api/state")).data.whatsapp.linked, true);
   assert.equal((await a.request("/api/export")).data.whatsappRecipient.phone, recipient);
+  app.db.prepare("INSERT INTO website_allowlist VALUES(?,?)").run("collision@example.invalid", new Date().toISOString());
   assert.equal((await unauth("/api/auth/register", "POST", {
     businessName: "Collision", phone: recipient, email: "collision@example.invalid", password: "a-strong-local-password",
   })).status, 409);

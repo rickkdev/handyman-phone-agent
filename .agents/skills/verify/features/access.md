@@ -15,3 +15,5 @@ The driver removes Clerk credentials, uses the local one-time invitation fixture
 ## Gotchas
 
 The temporary operator comes from bootstrap environment variables. The driver uses fictional phone numbers and email addresses and never sends invitation emails or verification codes. WhatsApp possession checks and real owner identity require separate evidence. Expired and reused local invitation behavior is covered by the application tests.
+
+The website redirects signed-out visitors to `/login`. The browser driver adds and removes an email through **Website-Zugang** at `/Admin`. Server tests cover verified Clerk visitor access, revocation of existing sessions, operator-only management, CSRF, and denial of business data to visitors. Static export is disabled because it cannot enforce login.

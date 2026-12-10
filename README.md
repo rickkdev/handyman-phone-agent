@@ -6,15 +6,19 @@ German AI telephone reception for two independently managed businesses. The oper
 
 Contracts and payments are separate. The application has no billing integration, trial period, or monthly call quota. It reports usage and provider-reported costs.
 
-## Host the landing page on Vercel
+## Host the private website
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Frickkdev%2Fhandyman-phone-agent)
+Run the authenticated Node.js application with persistent storage. The website requires login and an approved email address. Static hosting cannot enforce this access rule. `npm run build:landing` therefore refuses to create a public export. The old static Vercel configuration is not a supported deployment path.
 
-Use the button to create your own copy, or import this GitHub repository into Vercel for deployments from this repository. Use the repository root, the **Other** framework preset, and Node.js **24.x**. The checked-in `vercel.json` sets the build command to `npm run build:landing` and the output directory to `dist-landing`.
+## Approve website visitors
 
-The landing-page build needs no environment variables. It publishes the public website and legal pages. The authenticated application, SQLite database, phone reception, and WhatsApp integrations need a separate persistent Node.js server.
+1. Sign in with the operator account at `/Admin` (or `/admin`).
+2. In **Website-Zugang**, enter an email address and select **E-Mail freigeben**.
+3. Ask the visitor to sign in at `/login` with that email address.
 
-Before publishing a fork, replace the business details, legal text, domain, and demo-booking link with your own. See [the landing-page hosting guide](docs/landing-launch.md) and [Vercel's Git import instructions](https://vercel.com/docs/git).
+Visitors use Clerk with a verified primary email address. Configure Clerk sign-in and sign-up before granting access to people without business accounts. Adding an email does not send an invitation or create a business account. Website approval grants access to the landing and legal pages. Business data remains restricted to its owner and the operator.
+
+Select **Zugang entziehen** to revoke access, including existing sessions on their next request. The operator always retains access. New businesses created by the operator receive website approval automatically. Existing owners must be added to the allowlist. Without Clerk, local sign-in is available to existing operator and invited owner accounts.
 
 ## Run locally
 

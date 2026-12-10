@@ -79,16 +79,12 @@ function ui(fetch = async () => Response.json({}), location = {}) {
   return { run, node };
 }
 
-test("landing page keeps its content and offers sign-in and Calendly without a login form", () => {
+test("signed-out visitors see login instead of the landing content", () => {
   const { run, node } = ui(undefined, { hash: "" });
   run('session = {user:null, enrollmentMode:"private"}; renderAuth()');
-  const html = node("#app").innerHTML;
-  assert.match(html, /href="\/login">Anmelden/);
-  assert.match(html, /href="https:\/\/calendly\.com\/mail-rick\/30min"[^>]*>Demo vereinbaren/);
-  assert.match(html, /Ein Anruf kommt/);
-  assert.match(html, /id="vorteile"/);
-  assert.match(html, /id="so-funktionierts"/);
-  assert.doesNotMatch(html, /id="auth-form"|Betrieb anfragen|docs\.google\.com\/forms/);
+  assert.match(node("#app").innerHTML, /id="auth-form"/);
+  assert.doesNotMatch(node("#app").innerHTML, /Ein Anruf kommt/);
+  assert.equal(run("location.pathname"), "/login");
 });
 
 test("private access opens login without offering public registration", () => {
@@ -138,6 +134,7 @@ test("private business creation records verification and displays only the priva
   let request;
   const { run, node } = ui(async (path, options) => {
     if (path === "/api/operator") return Response.json({ businesses: [] });
+    if (path === "/api/operator/website-access") return Response.json({ emails: [] });
     request = { path, body: JSON.parse(options.body) };
     return Response.json({
       business: { id: "created" },
@@ -378,14 +375,22 @@ test("customer Clerk login shows only its sign-in without operator access", () =
   assert.equal(children[0].id, "clerk-sign-in");
 });
 
-test("public landing visits and section anchors do not initialize authentication or replace content", async () => {
-  let requests = 0;
-  const { run, node } = ui(async () => { requests++; return Response.json({}); }, { hash: "" });
-  node("#app").innerHTML = "server-rendered landing";
+test("landing visits initialize authentication and redirect signed-out visitors", async () => {
+  const requests = [];
+  const { run } = ui(async path => {
+    requests.push(path);
+    return Response.json({ user: null });
+  }, { hash: "" });
   await run("init()");
-  assert.equal(requests, 0);
+  assert.deepEqual(requests, ["/api/auth/config", "/api/session"]);
+  assert.equal(run("location.replaced"), "/login");
+});
+
+test("approved visitors keep the landing content and its FAQ anchor", async () => {
+  const { run, node } = ui(undefined, { hash: "#fragen" });
+  node("#app").innerHTML = "server-rendered landing";
+  await run('session = { user: { role: "visitor" } }; renderSession()');
   assert.equal(node("#app").innerHTML, "server-rendered landing");
-  run('location.hash = "#vorteile"; window.onhashchange()');
-  assert.equal(requests, 0);
+  await run('window.onhashchange()');
   assert.equal(node("#app").innerHTML, "server-rendered landing");
 });

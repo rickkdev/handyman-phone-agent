@@ -1,3 +1,4 @@
+import { websiteApproved, changeWebsiteAccess, listWebsiteAccess } from "./website-access.mjs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
@@ -67,7 +68,7 @@ import { operationsStatus as storageOperationsStatus } from "./operations.mjs";
 import { exportBusiness, applyRetention } from "./privacy.mjs";
 import { reconcileCalls, startBrowserCall, endBrowserCall } from "./voice.mjs";
 
-import { publicPages, renderPublicDocument, renderAppDocument, renderNotFoundDocument, siteOrigin, sitemap, robots } from "./public-pages.mjs";
+import { publicPages, renderPublicDocument, renderAppDocument, renderNotFoundDocument, siteOrigin } from "./public-pages.mjs";
 
 const mime = {
   ".html": "text/html; charset=utf-8",
@@ -513,20 +514,24 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
       }
       if (path === "/api/auth/config" && method === "GET")
         return send(200, { publishableKey: config.clerkPublishableKey || null });
-      const session = request.headers.authorization?.startsWith("Bearer ")
-        ? clerkClient
-          ? await clerkSessionFor(
-              request,
-              db,
-              clerkClient,
-              config.clerkSecretKey,
-              config.production
-                ? [config.publicOrigin]
-                : [config.publicOrigin, baseOrigin, baseOrigin.replace("127.0.0.1", "localhost")].filter(Boolean),
-              config.adminEmail,
-            )
-          : null
+      const hasClerkToken = request.headers.authorization?.startsWith("Bearer ") ||
+        /(?:^|;\s*)__session=/.test(request.headers.cookie || "");
+      let session = clerkClient && hasClerkToken
+        ? await clerkSessionFor(
+            request,
+            db,
+            clerkClient,
+            config.clerkSecretKey,
+            config.production
+              ? [config.publicOrigin]
+              : [config.publicOrigin, baseOrigin, baseOrigin.replace("127.0.0.1", "localhost")].filter(Boolean),
+            config.adminEmail,
+          )
         : sessionFor(db, request);
+      if (session && session.authMethod !== "clerk" && session.user.role !== "operator") {
+        const account = db.prepare("SELECT owner_email FROM businesses WHERE id=?").get(session.tenantId);
+        if (!websiteApproved(db, account?.owner_email)) session = null;
+      }
       if (path === "/api/session" && method === "GET")
         return send(
           200,
@@ -554,6 +559,15 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
         if (path.endsWith("register") && config.privateEnrollment)
           fail(403, "Der Zugang ist nur mit persönlicher Einladung möglich.");
         const input = await jsonBody(request);
+        if (path.endsWith("register") && !websiteApproved(db, input.email))
+          fail(403, "Diese E-Mail-Adresse ist noch nicht für die Website freigegeben.");
+        if (path.endsWith("login")) {
+          const account = db.prepare(
+            "SELECT b.owner_email,a.role FROM businesses b JOIN business_access a ON a.tenant_id=b.id WHERE b.owner_email=?",
+          ).get(typeof input.email === "string" ? input.email.trim().toLowerCase() : "");
+          if (account && account.role !== "operator" && !websiteApproved(db, account.owner_email))
+            fail(403, "Diese E-Mail-Adresse ist noch nicht für die Website freigegeben.");
+        }
         const result = path.endsWith("register")
           ? register(db, input)
           : path.endsWith("accept-invite")
@@ -567,6 +581,8 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
       }
       if (path.startsWith("/api/")) {
         if (!session) fail(401, "Bitte zuerst anmelden.");
+        if (session.user.role === "visitor")
+          fail(403, "Dieser Zugang ist nur für die Website freigegeben.");
         let tenantId = session.tenantId;
         if (
           !["GET", "HEAD"].includes(method) &&
@@ -584,6 +600,14 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
             const state = operatorState(db, config);
             state.operations.storage = storageOperationsStatus(db, config);
             return send(200, state);
+          }
+          if (path === "/api/operator/website-access") {
+            if (method === "GET") return send(200, { emails: listWebsiteAccess(db) });
+            if (["POST", "DELETE"].includes(method)) {
+              const input = await jsonBody(request);
+              return send(200, { emails: changeWebsiteAccess(db, session.tenantId, input.email, method === "POST") });
+            }
+            fail(405, "Diese Aktion unterstützt GET, POST oder DELETE.");
           }
           if (path === "/api/operator/retention" && method === "POST") {
             const input = await jsonBody(request);
@@ -955,6 +979,14 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
         requested = decodeURIComponent(path);
       if (requested.split(/[\\/]/).some((part) => part.startsWith(".")))
         fail(404, "Datei nicht gefunden.");
+      const normalizedPath = requested.toLowerCase();
+      const loginPage = ["/login", "/admin", "/accept-invitation"].includes(normalizedPath);
+      const asset = [".js", ".css", ".svg", ".png", ".jpg", ".webp", ".ico", ".woff2", ".webmanifest"].includes(extname(requested));
+      if (!session && !loginPage && !asset && requested !== "/robots.txt") {
+        response.writeHead(303, { Location: "/login", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" });
+        response.end();
+        return;
+      }
       const origin = siteOrigin(config);
       if (requested === "/robots.txt" || requested === "/sitemap.xml") {
         response.writeHead(200, {
@@ -962,7 +994,7 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
           "Cache-Control": "public, max-age=300",
           "X-Content-Type-Options": "nosniff",
         });
-        response.end(method === "HEAD" ? undefined : requested === "/robots.txt" ? robots(origin) : sitemap(origin));
+        response.end(method === "HEAD" ? undefined : requested === "/robots.txt" ? "User-agent: *\nDisallow: /\n" : '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"/>');
         return;
       }
       const canonicalPath = requested === "/index.html" ? "/" : requested.replace(/\/$|\.html$/, "");
@@ -972,7 +1004,7 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
         return;
       }
       const publicPage = Object.hasOwn(publicPages, requested);
-      const appPage = ["/login", "/admin", "/accept-invitation"].includes(requested);
+      const appPage = ["/login", "/admin", "/accept-invitation"].includes(normalizedPath);
       const designPage = ["/hero-options", "/hero-options/"].includes(requested);
       const relative = designPage ? "/hero-options.html" : publicPage || appPage ? "/index.html" : requested;
       const file = resolve(publicRoot, `.${relative}`);
@@ -983,7 +1015,7 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
       else {
         try {
           content = await readFile(file);
-          if (publicPage) content = renderPublicDocument(content.toString(), requested, origin);
+          if (publicPage) content = renderPublicDocument(content.toString(), requested, origin).replace(/content="index, follow, max-image-preview:large"/, 'content="noindex, nofollow"');
           else if (appPage) content = renderAppDocument(content.toString());
         } catch (error) {
           if (error.code !== "ENOENT" && error.code !== "EISDIR") throw error;
@@ -996,7 +1028,7 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
       }
       response.writeHead(status, {
         "Content-Type": contentType,
-        ...(!publicPage && (contentType?.startsWith("text/html") || status === 404) ? { "X-Robots-Tag": "noindex, nofollow" } : {}),
+        ...((contentType?.startsWith("text/html") || status === 404) ? { "X-Robots-Tag": "noindex, nofollow" } : {}),
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": [

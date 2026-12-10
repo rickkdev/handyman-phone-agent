@@ -147,6 +147,7 @@ export function openDatabase(path) {
     `);
       }
     });
+    db.exec("CREATE TABLE IF NOT EXISTS website_allowlist (email TEXT PRIMARY KEY, created_at TEXT NOT NULL)");
     return db;
   } catch (error) {
     db.close();

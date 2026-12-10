@@ -100,15 +100,20 @@ test("Vercel build contains only public static files with working local assets a
   for (const path of ["/", "/impressum", "/datenschutz", "/agb"]) {
     const html = await readFile(`dist-landing/${path === "/" ? "index" : path.slice(1)}.html`, "utf8");
     checkMetadata(html, path);
-    assert.doesNotMatch(html, /<script[^>]+src=|href="\/login"|auth-form|clerk\.com\/npm/);
+    assert.doesNotMatch(html, /<script[^>]+src=|auth-form|clerk\.com\/npm/);
     for (const match of html.matchAll(/(?:src|href)="(\/[^"#?]*)"/g)) {
       const target = match[1];
+      if (target === "/login") continue;
       const filename = target === "/" ? "index.html" : target.slice(1).includes(".") ? target.slice(1) : `${target.slice(1)}.html`;
       assert.ok(files.includes(filename), `${path} links to missing ${filename}`);
     }
   }
   const home = await readFile("dist-landing/index.html", "utf8");
   assert.match(home, /Demo vereinbaren/);
+  assert.match(home, /href="\/login">Anmelden/);
+  assert.match(home, /Mehr Details im Dashboard/);
+  assert.match(home, /Lisa Bergmann meldet/);
+  assert.ok(files.includes("workshop-depth.webp"));
   assert.match(home, /class="landing-page approved-landing"/);
   assert.match(home, /href="\/landing\.css"/);
   assert.match(home, /class="closing-legal"/);

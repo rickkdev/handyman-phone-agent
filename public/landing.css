@@ -198,3 +198,68 @@
   .approved-landing .landing-faq { grid-template-columns: 1fr; gap: 30px; margin: 0 24px; padding: 45px 0 55px; }
   .approved-landing .faq-items summary { font-size: 14px; padding: 20px 0; }
 }
+
+.approved-landing .option-nav {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #fffffff2;
+  backdrop-filter: blur(14px);
+}
+.approved-landing .workshop-depth {
+  position: relative;
+  isolation: isolate;
+  max-width: 1140px;
+  min-height: 430px;
+  margin: 20px auto 80px;
+  overflow: hidden;
+  border-radius: 24px;
+  background: #3b342f;
+  color: #fff;
+  display: flex;
+  align-items: center;
+}
+.approved-landing .workshop-image {
+  position: absolute;
+  inset: -14% 0;
+  z-index: -2;
+  width: 100%;
+  height: 128%;
+  object-fit: cover;
+  object-position: center 57%;
+}
+.approved-landing .workshop-shade {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, #211a24d9 0%, #211a2470 48%, #211a2412 100%);
+}
+.approved-landing .workshop-copy { padding: 64px; max-width: 620px; }
+.approved-landing .workshop-copy .eyebrow { color: #e3d6f2; }
+.approved-landing .workshop-copy h2 { font-size: clamp(28px,3vw,42px); line-height: 1.18; letter-spacing: -1.3px; font-weight: 500; margin: 20px 0; }
+.approved-landing .workshop-copy p { max-width: 330px; font-size: 14px; line-height: 1.8; color: #f0e9ed; }
+.approved-landing .workshop-caption { position: absolute; right: 28px; bottom: 24px; font-size: 10px; letter-spacing: .3px; color: #fff; padding: 9px 14px; border: 1px solid #ffffff50; border-radius: 24px; background: #211a2440; backdrop-filter: blur(8px); }
+@media (max-width: 700px) {
+  .approved-landing .workshop-depth { min-height: 420px; margin: 10px 18px 48px; border-radius: 18px; align-items: flex-end; }
+  .approved-landing .workshop-image { object-position: 62% center; }
+  .approved-landing .workshop-shade { background: linear-gradient(0deg,#211a24ee,#211a2440 80%); }
+  .approved-landing .workshop-copy { padding: 30px 26px 62px; }
+  .approved-landing .workshop-copy h2 { font-size: 29px; }
+  .approved-landing .workshop-caption { left: 26px; right: auto; bottom: 22px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .approved-landing .option-nav a, .approved-landing .option-cta, .approved-landing .workflow-card { transition: background-color .2s, box-shadow .25s, translate .25s; }
+  .approved-landing .workflow-card:hover { translate: 0 -4px; box-shadow: 0 16px 35px #65547e12; }
+  @supports (animation-timeline: view()) {
+    .approved-landing .workshop-depth { view-timeline: --workshop block; }
+    .approved-landing .workshop-image { animation: workshop-parallax linear both; animation-timeline: --workshop; animation-range: cover; }
+    .approved-landing :is(.benefits > div, .workflow-heading, .workflow-card, .faq-copy, .faq-items, .workshop-copy) {
+      animation: section-arrives ease-out both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 90%;
+    }
+    .approved-landing .workshop-copy { animation-timeline: --workshop; }
+  }
+}
+@keyframes workshop-parallax { from { transform: translateY(-5%); } to { transform: translateY(5%); } }
+@keyframes section-arrives { from { opacity: .4; translate: 0 24px; } to { opacity: 1; translate: 0 0; } }

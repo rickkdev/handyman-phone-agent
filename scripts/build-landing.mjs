@@ -11,7 +11,7 @@ for (const path of Object.keys(publicPages)) {
   const name = path === "/" ? "index" : path.slice(1);
   await writeFile(resolve(output, `${name}.html`), renderPublicDocument(template, path, origin, { publicOnly: true }));
 }
-for (const filename of ["style.css", "landing.css", "icon.svg", "favicon.ico", "favicon-32.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "site.webmanifest", "social-preview.png", "whatsapp-wallpaper.svg"]) {
+for (const filename of ["style.css", "landing.css", "icon.svg", "favicon.ico", "favicon-32.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "site.webmanifest", "social-preview.png", "whatsapp-wallpaper.svg", "workshop-depth.webp"]) {
   await copyFile(resolve("public", filename), resolve(output, filename));
 }
 await writeFile(resolve(output, "404.html"), renderNotFoundDocument(template));

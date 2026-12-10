@@ -4,7 +4,7 @@ export const legalLinks = '<nav class="legal-links" aria-label="Rechtliches"><a 
 
 export function landingPage({ publicOnly = false } = {}) {
   return `<div class="landing-page approved-landing">
-<header class="option-nav"><a class="brand option-brand" href="#content" aria-label="buerohelfer.ai Startseite">buerohelfer.ai</a><nav aria-label="Hauptnavigation"><a href="#so-funktionierts">So funktioniert’s</a><a href="#vorteile">Vorteile</a><a href="#fragen">Häufige Fragen</a></nav>${publicOnly ? `<a class="option-login" href="${demoBookingUrl}" target="_blank" rel="noopener noreferrer">Demo vereinbaren ↗</a>` : '<a class="option-login" href="/login">Anmelden <span aria-hidden="true">↗</span></a>'}</header>
+<header class="option-nav"><a class="brand option-brand" href="#content" aria-label="buerohelfer.ai Startseite">buerohelfer.ai</a><nav aria-label="Hauptnavigation"><a href="#so-funktionierts">So funktioniert’s</a><a href="#vorteile">Vorteile</a><a href="#fragen">Häufige Fragen</a></nav><a class="option-login" href="/login">Anmelden <span aria-hidden="true">↗</span></a></header>
 <main id="content"><section class="option-hero landing-hero">
       <div class="option-copy">
         <p class="option-kicker">Weniger Unterbrechung. Mehr Handwerk.</p>
@@ -24,6 +24,12 @@ export function landingPage({ publicOnly = false } = {}) {
       </div>
 </section>
 <section class="benefits" id="vorteile"><div><span>01 / Erreichbar bleiben</span><h2>Ein offenes Ohr.<br>Auch wenn Sie anpacken.</h2></div><div><span>02 / Klarheit bekommen</span><h2>Das Anliegen geklärt.<br>Der Rückruf vorbereitet.</h2></div><div><span>03 / In Ruhe weiterarbeiten</span><h2>Ein Hinweis.<br>Direkt in Ihrem WhatsApp.</h2></div></section>
+<section class="workshop-depth" aria-labelledby="workshop-heading">
+  <img class="workshop-image" src="/workshop-depth.webp" alt="Hände beim Hobeln eines Holzbretts in einer sonnigen Werkstatt" width="1536" height="1024" loading="lazy" decoding="async">
+  <div class="workshop-shade"></div>
+  <div class="workshop-copy"><span class="eyebrow">Mehr Zeit fürs Handwerk</span><h2 id="workshop-heading">Sie haben die Hände voll.<br>Ihr Empfang kümmert sich.</h2><p>Bleiben Sie bei Ihrer Arbeit. Ihr nächster Anruf ist in guten Händen.</p></div>
+  <span class="workshop-caption">Ein guter Empfang. Ein freier Kopf.</span>
+</section>
 <section class="landing-workflow" id="so-funktionierts" aria-labelledby="workflow-heading">
   <div class="workflow-heading"><span class="eyebrow">So funktioniert’s</span><h2 id="workflow-heading">Sie arbeiten.<br>Ihr Empfang kümmert sich.</h2><p>Vom ersten Einrichten bis zum nächsten Rückruf. So unterstützt buerohelfer.ai Ihren Betrieb im Alltag.</p></div>
   <ol class="workflow-cards">

@@ -572,40 +572,11 @@ dialog::backdrop {
   text-underline-offset: 4px;
 }
 .landing-hero {
-  position: relative;
-  isolation: isolate;
-  background: #fcfbff;
+  background-color: #fcfbff;
+  background-image: radial-gradient(circle, #2b254126 1px, transparent 1.3px);
+  background-size: 32px 32px;
+  background-position: center 16px;
   overflow: hidden;
-}
-.landing-hero::before,
-.landing-hero::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  width: clamp(90px, 12vw, 180px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  pointer-events: none;
-  background: conic-gradient(from 30deg, #e9e1f6, #a58abd, #d7c6ec, #f8f3ff, #bba1d3, #e9e1f6);
-  mask: radial-gradient(circle, transparent 43%, #000 44%);
-  box-shadow: inset 6px 6px 14px #ffffffb3, inset -8px -8px 18px #74558940;
-  animation: hero-orbit 12s ease-in-out infinite alternate;
-}
-.landing-hero::before {
-  top: 105px;
-  left: max(-35px, calc(50% - 650px));
-  transform: rotate(-28deg) scaleY(.72);
-}
-.landing-hero::after {
-  top: 210px;
-  right: max(-35px, calc(50% - 650px));
-  width: clamp(80px, 10vw, 150px);
-  background: conic-gradient(from 70deg, #eff1d7, #b7c28f, #dce5bc, #fbfcec, #c0cd9c, #eff1d7);
-  transform: rotate(32deg) scaleY(.72);
-  animation-delay: -6s;
-}
-@keyframes hero-orbit {
-  to { translate: 0 -22px; rotate: 18deg; }
 }
 .landing-hero-inner {
   width: min(1190px, calc(100% - 64px));
@@ -823,10 +794,6 @@ dialog::backdrop {
 .landing-footer .brand {
   font-size: 17px;
 }
-.landing-footer .brand img {
-  width: 29px;
-  height: 29px;
-}
 .landing-footer > span {
   margin-right: auto;
   color: #90879d;
@@ -836,20 +803,8 @@ dialog::backdrop {
   font-size: 11px;
 }
 .landing-page .brand { color: var(--landing-ink); }
-.landing-brand-mark {
-  display: grid;
-  place-items: center;
-  width: 35px;
-  height: 35px;
-  border-radius: 11px;
-  color: #fcfbff;
-  background: var(--landing-ink);
-  font-family: Georgia, serif;
-  font-size: 30px;
-  font-weight: 400;
-  line-height: 1;
-}
-.landing-footer .landing-brand-mark { width: 29px; height: 29px; font-size: 25px; }
+.landing-page .brand img { width: 40px; height: 40px; }
+.landing-footer .brand img { width: 32px; height: 32px; }
 .landing-page .btn.secondary { border-color: #ded6e9; color: var(--landing-ink); background: transparent; border-radius: 30px; }
 .landing-page .btn:hover { background: #4a3b61; }
 .landing-page .btn.secondary:hover { color: var(--landing-ink); background: #f0eaf7; }
@@ -2170,7 +2125,7 @@ dialog::backdrop {
   border-radius: 50%;
   top: 52px;
   left: calc(50% - 112px);
-  animation: bubble-inflate 8s ease-in-out infinite both;
+  animation: bubble-inflate 8s ease-in-out both;
 }
 .soap-bubble {
   display: grid;
@@ -2181,7 +2136,7 @@ dialog::backdrop {
 }
 .soap-bubble::before { content: ""; position: absolute; inset: 15px; border-top: 6px solid #fff9; border-radius: 50%; transform: rotate(-28deg); }
 .soap-wave { display: flex; align-items: center; gap: 4px; height: 48px; color: #81728c; }
-.soap-wave i { display: block; width: 4px; height: 27px; border-radius: 4px; background: currentColor; animation: soap-wave 1s ease-in-out infinite alternate; animation-delay: calc(var(--bar) * -.13s); }
+.soap-wave i { display: block; width: 4px; height: 27px; border-radius: 4px; background: currentColor; animation: soap-wave 1s ease-in-out 4 alternate; animation-delay: calc(var(--bar) * -.13s); }
 .bubble-burst { border: 2px solid #bba8d599; animation-name: bubble-burst; pointer-events: none; }
 .bubble-burst::after {
   content: "";
@@ -2209,7 +2164,7 @@ dialog::backdrop {
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   color: #141414;
   text-align: left;
-  animation: whatsapp-arrive 8s ease-out infinite both;
+  animation: whatsapp-arrive 8s ease-out both;
 }
 .whatsapp-card::before, .whatsapp-card::after {
   content: "";
@@ -2255,7 +2210,8 @@ dialog::backdrop {
 }
 .wa-back, .wa-phone { color: #008b65; }
 .wa-back svg { width: 18px; height: 25px; }
-.wa-avatar { display: grid; place-items: center; flex-shrink: 0; width: 31px; height: 31px; border-radius: 50%; color: #fff; background: #2b2541; font-family: Georgia, serif; font-size: 25px; }
+.wa-avatar { display: grid; place-items: center; flex-shrink: 0; width: 31px; height: 31px; border-radius: 50%; background: #ede8f3; }
+.wa-avatar img { width: 27px; height: 27px; }
 .wa-header > div { display: grid; gap: 2px; min-width: 0; }
 .wa-header strong { font-size: 12px; font-weight: 600; }
 .wa-header small { font-size: 8px; color: #828282; }
@@ -2272,8 +2228,7 @@ dialog::backdrop {
 .wa-details { display: grid; gap: 8px; }
 .wa-details p { display: flex; align-items: flex-start; gap: 7px; margin: 0; }
 .wa-details p > span:first-child { flex: 0 0 17px; text-align: center; }
-.wa-summary { margin-top: 10px; padding-top: 9px; border-top: 1px solid #e8ece8; }
-.wa-summary p:first-child { margin-bottom: 5px; }
+.wa-details { margin-bottom: 10px; }
 .wa-message a { color: #007aff; text-decoration: underline; text-underline-offset: 2px; }
 .wa-message a:focus-visible { outline: 2px solid #007aff; outline-offset: 2px; }
 .wa-time-space { display: inline-block; width: 35px; }
@@ -2300,11 +2255,9 @@ dialog::backdrop {
 }
 @keyframes whatsapp-arrive {
   0%, 54% { opacity: 0; visibility: hidden; transform: scale(.95); }
-  66%, 94% { opacity: 1; visibility: visible; transform: scale(1); }
-  100% { opacity: 0; visibility: hidden; transform: scale(1); }
+  66%, 100% { opacity: 1; visibility: visible; transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .landing-hero::before, .landing-hero::after { animation: none; }
   .soap-bubble, .bubble-burst { display: none; }
   .soap-wave i { animation: none; }
   .whatsapp-card { animation: none; opacity: 1; }
@@ -2346,9 +2299,6 @@ dialog::backdrop {
     display: none;
   }
   .landing-hero-inner { padding: 48px 0 30px; }
-  .landing-hero::before, .landing-hero::after { top: 7px; width: 64px; }
-  .landing-hero::before { left: -22px; }
-  .landing-hero::after { right: -22px; }
   .landing-copy h1 {
     font-size: clamp(43px, 11vw, 59px);
     letter-spacing: -2px;

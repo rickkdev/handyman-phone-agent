@@ -60,6 +60,10 @@ let session,
 let audioGeneration = 0,
   audioUrl = null;
 const adminPath = location.pathname === "/admin";
+const clerkInvitePath =
+  location.pathname === "/accept-invitation" ||
+  /[?&]__clerk_ticket=/.test(location.search);
+let clerkInviteView;
 let calendarDate = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Europe/Berlin",
   }).format(new Date()),
@@ -180,16 +184,20 @@ async function init() {
     const auth = await api("/api/auth/config");
     if (auth.publishableKey) await loadClerk(auth.publishableKey);
     session = await api("/api/session");
-    if (adminPath) {
-      if (session.user?.role === "operator") await refresh();
-      else renderAdminAuth();
-    } else if (location.hash.startsWith("#invite=")) renderInvite();
-    else if (session.user) await refresh();
-    else renderAuth();
+    await renderSession();
   } catch (e) {
     $("#app").innerHTML =
       `<div class="empty"><h1>Verbindung unterbrochen</h1><p>${esc(e.message)}</p><a class="btn" href="/">Erneut versuchen</a></div>`;
   }
+}
+async function renderSession() {
+  if (clerkInvitePath) renderClerkInvite();
+  else if (adminPath) {
+    if (session?.user?.role === "operator") await refresh();
+    else renderAdminAuth();
+  } else if (location.hash.startsWith("#invite=")) renderInvite();
+  else if (session?.user) await refresh();
+  else renderAuth();
 }
 async function loadClerk(publishableKey) {
   const domain = atob(publishableKey.split("_")[2]).replace(/\$$/, "");
@@ -210,11 +218,7 @@ async function loadClerk(publishableKey) {
   clerk.addListener(async () => {
     try {
       session = await api("/api/session");
-      if (adminPath) {
-        if (session.user?.role === "operator") await refresh();
-        else renderAdminAuth();
-      } else if (session.user) await refresh();
-      else renderAuth();
+      await renderSession();
     } catch (error) {
       toast(error.message);
     }
@@ -224,7 +228,8 @@ window.addEventListener("hashchange", () => {
   clearAudio();
   page = location.hash.slice(1) || "overview";
   selectedSlot = null;
-  if (location.hash.startsWith("#invite=")) renderInvite();
+  if (clerkInvitePath) renderClerkInvite();
+  else if (location.hash.startsWith("#invite=")) renderInvite();
   else if (session?.user?.role === "operator" && !selectedBusiness)
     renderOperator();
   else if (session?.user) render();
@@ -327,6 +332,39 @@ function renderAdminAuth() {
       renderAdminAuth();
     };
   } else clerk.mountSignIn(mount);
+}
+function renderClerkInvite() {
+  const ticket = new URLSearchParams(location.search).get("__clerk_ticket");
+  const view = !ticket ? "missing" : !clerk ? "unavailable" :
+    clerk.isSignedIn ? `signed-in:${session?.user?.role || "unlinked"}` : "signed-out";
+  if (clerkInviteView === view) return;
+  clerkInviteView = view;
+  $("#app").innerHTML =
+    '<main class="invite-page" id="content"><section class="card auth-box"><span class="eyebrow">Ihr privater Zugang</span><h1>Einladung annehmen</h1><div id="clerk-invite-content"></div></section></main>';
+  const content = $("#clerk-invite-content");
+  if (!ticket) {
+    content.innerHTML = '<p>Der Einladungslink fehlt. Öffnen Sie den vollständigen Link aus Ihrer Einladung.</p><a class="btn secondary" href="/">Zur Startseite</a>';
+    return;
+  }
+  if (!clerk) {
+    content.innerHTML = '<p>Die Anmeldung ist gerade nicht verfügbar. Versuchen Sie es später mit Ihrem Einladungslink erneut.</p>';
+    return;
+  }
+  if (clerk.isSignedIn) {
+    content.innerHTML = `<p>Sie sind bereits mit einem Konto angemeldet. Verwenden Sie für die Einladung das Konto mit der eingeladenen E-Mail-Adresse.</p><button class="btn secondary" id="clerk-invite-sign-out">Anderes Konto verwenden</button>${session?.user?.role === "owner" ? '<button class="btn" id="clerk-invite-continue">Zum eigenen Betrieb</button>' : ""}`;
+    $("#clerk-invite-sign-out").onclick = async () => {
+      await clerk.signOut();
+      renderClerkInvite();
+    };
+    if (session?.user?.role === "owner")
+      $("#clerk-invite-continue").onclick = () => location.replace("/");
+    return;
+  }
+  content.innerHTML = '<p>Richten Sie Ihren persönlichen Zugang mit der eingeladenen E-Mail-Adresse ein.</p><div id="clerk-invitation"></div>';
+  clerk.mountSignIn($("#clerk-invitation"), {
+    forceRedirectUrl: "/",
+    signUpForceRedirectUrl: "/",
+  });
 }
 function renderInvite() {
   clearAudio();

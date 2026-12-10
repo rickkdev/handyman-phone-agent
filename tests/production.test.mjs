@@ -130,6 +130,43 @@ async function setup(t, overrides = {}) {
   };
 }
 
+test("Clerk owner invitations return to the invitation page", async (t) => {
+  const previousEnvironment = process.env.NODE_ENV;
+  process.env.NODE_ENV = "test";
+  t.after(() => {
+    if (previousEnvironment === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousEnvironment;
+  });
+  const outgoing = [];
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const target = new URL(url);
+    if (target.hostname === "127.0.0.1") return realFetch(url, options);
+    assert.equal(target.hostname, "api.clerk.com");
+    assert.equal(target.pathname, "/v1/invitations");
+    outgoing.push({ url: String(url), body: JSON.parse(options.body) });
+    return Response.json({
+      object: "invitation", id: "inv_fixture", email_address: "owner@example.invalid",
+      status: "pending", url: "https://clerk.example.invalid/invitation",
+      created_at: Date.now(), updated_at: Date.now(), public_metadata: {},
+    });
+  });
+  const { app, admin, provision } = await setup(t, {
+    clerkSecretKey: "sk_test_fixture",
+    clerkPublishableKey: "pk_test_fixture",
+  });
+  const { business } = await provision();
+  const result = await admin(`/api/operator/businesses/${business.id}/invite`, "POST", {});
+  assert.equal(result.status, 201, JSON.stringify(result.data));
+  assert.equal(outgoing.length, 1);
+  assert.equal(outgoing[0].body.redirect_url, "https://service.example.test/accept-invitation");
+  assert.equal(outgoing[0].body.public_metadata.tenantId, business.id);
+  const origin = `http://127.0.0.1:${app.server.address().port}`;
+  const page = await realFetch(`${origin}/accept-invitation?__clerk_ticket=fixture`);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /src="\/app.js"/);
+});
+
 test("private operator creates two isolated businesses and owners enroll only with single-use invitations", async (t) => {
   const { request, admin, provision } = await setup(t);
   assert.equal(

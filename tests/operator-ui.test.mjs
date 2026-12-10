@@ -8,7 +8,7 @@ const source = readFileSync(
   "utf8",
 ).replace(/^init\(\);\r?$/m, "");
 
-function ui(fetch = async () => Response.json({})) {
+function ui(fetch = async () => Response.json({}), location = {}) {
   const nodes = new Map();
   const node = (selector) => {
     if (!nodes.has(selector))
@@ -39,12 +39,17 @@ function ui(fetch = async () => Response.json({})) {
     location: {
       hash: "#overview",
       origin: "http://127.0.0.1",
+      pathname: "/",
+      search: "",
+      ...location,
       replace(value) {
+        this.replaced = value;
         this.hash = value;
       },
     },
     window: { addEventListener() {} },
     navigator: {},
+    URLSearchParams,
     fetch,
     setTimeout() {},
     clearTimeout() {},
@@ -171,4 +176,54 @@ test("customer knowledge entry has no automated onboarding call offer", () => {
     source,
     /request-interview|interview-consent|\/api\/onboarding-call/,
   );
+});
+
+test("Clerk invitation takes priority over an existing operator session", async () => {
+  const { run, node } = ui(async (path) => Response.json(
+    path === "/api/session" ? { user: { id: "operator", role: "operator" } } : {},
+  ), { search: "?__clerk_ticket=fixture-invite&__clerk_status=sign_up" });
+  run('clerk = {isSignedIn:true}; refresh = async () => { document.querySelector("#app").innerHTML = "operator dashboard"; }');
+  await run("init()");
+  assert.match(node("#app").innerHTML, /Einladung annehmen/);
+  assert.match(node("#clerk-invite-content").innerHTML, /Anderes Konto verwenden/);
+  assert.doesNotMatch(node("#app").innerHTML + node("#clerk-invite-content").innerHTML, /operator dashboard|Zum eigenen Betrieb/);
+  assert.equal(run("location.search"), "?__clerk_ticket=fixture-invite&__clerk_status=sign_up");
+});
+
+test("signed-out Clerk invitation mounts enrollment once and keeps the ticket when switching accounts", async () => {
+  const { run, node } = ui(async () => Response.json({ user: null }), {
+    pathname: "/accept-invitation", search: "?__clerk_ticket=fixture-invite",
+  });
+  run('globalThis.mounts = []; clerk = {isSignedIn:true, signOut: async () => { clerk.isSignedIn = false; }, mountSignIn: (node, options) => mounts.push(options)}');
+  await run("init()");
+  await node("#clerk-invite-sign-out").onclick();
+  await run("init()");
+  assert.equal(run("mounts.length"), 1);
+  assert.deepEqual(JSON.parse(run("JSON.stringify(mounts[0])")), {
+    forceRedirectUrl: "/", signUpForceRedirectUrl: "/",
+  });
+  assert.equal(run("location.search"), "?__clerk_ticket=fixture-invite");
+  assert.match(node("#clerk-invite-content").innerHTML, /clerk-invitation/);
+});
+
+test("existing owner explicitly continues from the invitation to their own business", async () => {
+  const { run, node } = ui(async (path) => Response.json(
+    path === "/api/session" ? { user: { id: "owner", role: "owner" } } : {},
+  ), { pathname: "/accept-invitation", search: "?__clerk_ticket=fixture-invite" });
+  run('clerk = {isSignedIn:true}; refresh = async () => { throw Error("must not open automatically"); }');
+  await run("init()");
+  assert.match(node("#clerk-invite-content").innerHTML, /Zum eigenen Betrieb/);
+  assert.equal(run("location.replaced"), undefined);
+  node("#clerk-invite-continue").onclick();
+  assert.equal(run("location.replaced"), "/");
+});
+
+test("invitation page without a ticket explains that a valid link is needed", async () => {
+  const { run, node } = ui(async () => Response.json({ user: null }), {
+    pathname: "/accept-invitation",
+  });
+  run('clerk = {isSignedIn:false, mountSignIn: () => {throw Error("missing invitation");}}');
+  await run("init()");
+  assert.match(node("#clerk-invite-content").innerHTML, /Einladungslink fehlt/);
+  assert.doesNotMatch(node("#clerk-invite-content").innerHTML, /clerk-invitation/);
 });

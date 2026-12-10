@@ -609,7 +609,7 @@ export function createApp(config) {
                 fail(409, "Für diesen Betrieb fehlt eine E-Mail-Adresse.");
               const invitation = await clerkClient.invitations.createInvitation({
                 emailAddress: owner.owner_email,
-                redirectUrl: config.publicOrigin || `http://${request.headers.host}`,
+                redirectUrl: `${config.publicOrigin || `http://${request.headers.host}`}/accept-invitation`,
                 ignoreExisting: true,
                 publicMetadata: { tenantId },
               });

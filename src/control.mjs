@@ -98,6 +98,9 @@ export function inviteOwner(db, config, actor, tenantId) {
 export function provisionBusiness(db, config, actor, input) {
   const name = text(input.businessName, "Betriebsname", 180);
   const ownerPhone = phone(input.phone);
+  const ownerEmail = text(input.email, "E-Mail-Adresse", 254).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail))
+    fail(400, "Bitte eine gültige E-Mail-Adresse eingeben.");
   const id = randomUUID();
   const digest = passwordHash(randomBytes(32).toString("hex"));
   transaction(db, () => {
@@ -107,9 +110,15 @@ export function provisionBusiness(db, config, actor, input) {
         .get(ownerPhone)
     )
       fail(409, "Diese Inhabernummer hat bereits ein Konto.");
+    if (
+      db
+        .prepare("SELECT id FROM businesses WHERE owner_email=?")
+        .get(ownerEmail)
+    )
+      fail(409, "Diese E-Mail-Adresse ist bereits einem Betrieb zugeordnet.");
     db.prepare(
-      "INSERT INTO businesses(id,name,owner_phone,password_hash,created_at) VALUES(?,?,?,?,?)",
-    ).run(id, name, ownerPhone, digest, now());
+      "INSERT INTO businesses(id,name,owner_phone,password_hash,created_at,owner_email) VALUES(?,?,?,?,?,?)",
+    ).run(id, name, ownerPhone, digest, now(), ownerEmail);
     db.prepare(
       "INSERT INTO profiles(tenant_id,draft,updated_at) VALUES(?,?,?)",
     ).run(
@@ -131,8 +140,8 @@ export function provisionBusiness(db, config, actor, input) {
     );
   });
   return {
-    business: { id, name, phone: ownerPhone, status: "setup" },
-    invite: inviteOwner(db, config, actor, id),
+    business: { id, name, phone: ownerPhone, email: ownerEmail, status: "setup" },
+    invite: config.clerkSecretKey ? null : inviteOwner(db, config, actor, id),
   };
 }
 
@@ -171,9 +180,20 @@ export function acceptInvite(db, input) {
 }
 
 export function changeBusiness(db, actor, tenantId, input) {
-  ownerBusiness(db, tenantId);
+  const business = ownerBusiness(db, tenantId);
   const note = text(input.note || "", "Notiz", 1000, true);
   return transaction(db, () => {
+    if (input.ownerEmail !== undefined) {
+      const ownerEmail = text(input.ownerEmail, "E-Mail-Adresse", 254).toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail))
+        fail(400, "Bitte eine gültige E-Mail-Adresse eingeben.");
+      if (business.clerk_user_id && ownerEmail !== business.owner_email)
+        fail(409, "Die E-Mail-Adresse eines verbundenen Clerk-Kontos kann hier nicht geändert werden.");
+      const existing = db.prepare("SELECT id FROM businesses WHERE owner_email=? AND id<>?").get(ownerEmail, tenantId);
+      if (existing) fail(409, "Diese E-Mail-Adresse ist bereits einem Betrieb zugeordnet.");
+      db.prepare("UPDATE businesses SET owner_email=? WHERE id=?").run(ownerEmail, tenantId);
+      audit(db, actor, tenantId, "owner_email_updated", ownerEmail);
+    }
     if (input.ownerVerified !== undefined) {
       if (typeof input.ownerVerified !== "boolean")
         fail(400, "Inhaberprüfung muss bestätigt oder widerrufen werden.");
@@ -286,7 +306,7 @@ export function usageFor(db, tenantId) {
 export function operatorState(db, config) {
   const businesses = db
     .prepare(
-      `SELECT b.id,b.name,b.owner_phone AS phone,a.status,a.owner_verified AS ownerVerified
+      `SELECT b.id,b.name,b.owner_phone AS phone,b.owner_email AS email,a.status,a.owner_verified AS ownerVerified
     FROM businesses b JOIN business_access a ON a.tenant_id=b.id WHERE a.role='owner' ORDER BY b.created_at,b.id`,
     )
     .all();

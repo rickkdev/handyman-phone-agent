@@ -14,6 +14,9 @@ function ui(fetch = async () => Response.json({})) {
     if (!nodes.has(selector))
       nodes.set(selector, {
         classList: { add() {}, remove() {} },
+        closest: (parent) => node(`${selector} ${parent}`),
+        before() {},
+        append() {},
         querySelector: (child) => node(`${selector} ${child}`),
         addEventListener(type, handler) {
           this[`on${type}`] = handler;
@@ -28,7 +31,11 @@ function ui(fetch = async () => Response.json({})) {
     return nodes.get(selector);
   };
   const context = vm.createContext({
-    document: { querySelector: node, querySelectorAll: () => [] },
+    document: {
+      querySelector: node,
+      querySelectorAll: () => [],
+      createElement: () => ({ append() {}, before() {} }),
+    },
     location: {
       hash: "#overview",
       origin: "http://127.0.0.1",
@@ -105,6 +112,7 @@ test("private business creation records verification and displays only the priva
   form.entries = [
     ["businessName", "Two business pilot"],
     ["phone", "+4915112345678"],
+    ["email", "owner@example.invalid"],
     ["ownerVerified", "on"],
   ];
   await form.onsubmit({ target: form, preventDefault() {} });
@@ -113,6 +121,7 @@ test("private business creation records verification and displays only the priva
     body: {
       businessName: "Two business pilot",
       phone: "+4915112345678",
+      email: "owner@example.invalid",
       ownerVerified: true,
     },
   });

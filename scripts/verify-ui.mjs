@@ -40,6 +40,8 @@ for (const name of [
   "TWILIO_API_KEY_SECRET",
   "VAPI_API_KEY",
   "ELEVENLABS_API_KEY",
+  "CLERK_PUBLISHABLE_KEY",
+  "CLERK_SECRET_KEY",
 ])
   delete process.env[name];
 
@@ -201,6 +203,9 @@ try {
         .locator('#create-business-form [name="phone"]')
         .fill(`+491511000000${index + 1}`);
       await page
+        .locator('#create-business-form [name="email"]')
+        .fill(`owner${index + 1}@example.invalid`);
+      await page
         .locator('#create-business-form [name="ownerVerified"]')
         .setChecked(index === 0);
       const created = await responseAfter(
@@ -241,7 +246,7 @@ try {
       .fill("fictional-number-north");
     await card.locator('[name="number"]').fill("+493055501010");
     await responseAfter(page, `/api/operator/businesses/${first}/number`, () =>
-      card.locator('form button[type="submit"]').click(),
+      card.locator(".operator-number").first().locator('form button[type="submit"]').click(),
     );
   });
   await step("activation", async () => {

@@ -39,6 +39,7 @@ const brand =
 const requestFormUrl =
   "https://docs.google.com/forms/d/e/1FAIpQLSd6cSUcj-zsgrAg9modmS6c4cyDp5allk8dF6omv9NVGcMmoA/viewform?usp=publish-editor";
 let session,
+  clerk,
   state,
   page = location.hash.slice(1) || "overview",
   authMode = "login",
@@ -131,11 +132,13 @@ function businessPath(path) {
 async function api(path, body, method) {
   path = businessPath(path);
   const csrfAtStart = session?.csrfToken;
+  const token = clerk?.session ? await clerk.session.getToken() : null;
   const r = await fetch(path, {
     method: method || (body ? "POST" : "GET"),
     headers: {
       "Content-Type": "application/json",
       ...(session?.csrfToken ? { "X-CSRF-Token": session.csrfToken } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
@@ -167,6 +170,8 @@ async function refresh() {
 }
 async function init() {
   try {
+    const auth = await api("/api/auth/config");
+    if (auth.publishableKey) await loadClerk(auth.publishableKey);
     session = await api("/api/session");
     if (location.hash.startsWith("#invite=")) renderInvite();
     else if (session.user) await refresh();
@@ -175,6 +180,32 @@ async function init() {
     $("#app").innerHTML =
       `<div class="empty"><h1>Verbindung unterbrochen</h1><p>${esc(e.message)}</p><a class="btn" href="/">Erneut versuchen</a></div>`;
   }
+}
+async function loadClerk(publishableKey) {
+  const domain = atob(publishableKey.split("_")[2]).replace(/\$$/, "");
+  const loadScript = (src, key) =>
+    new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = src;
+      script.crossOrigin = "anonymous";
+      if (key) script.dataset.clerkPublishableKey = key;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error("Clerk konnte nicht geladen werden."));
+      document.head.append(script);
+    });
+  await loadScript(`https://${domain}/npm/@clerk/ui@1/dist/ui.browser.js`);
+  await loadScript(`https://${domain}/npm/@clerk/clerk-js@6/dist/clerk.browser.js`, publishableKey);
+  await window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
+  clerk = window.Clerk;
+  clerk.addListener(async () => {
+    try {
+      session = await api("/api/session");
+      if (session.user) await refresh();
+      else renderAuth();
+    } catch (error) {
+      toast(error.message);
+    }
+  });
 }
 window.addEventListener("hashchange", () => {
   clearAudio();
@@ -215,6 +246,26 @@ function renderAuth() {
         renderAuth();
       }),
   );
+  if (clerk) {
+    const mount = document.createElement("div");
+    mount.id = "clerk-sign-in";
+    const box = $(".auth-box");
+    box.prepend(mount);
+    const operatorAccess = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Betreiberzugang";
+    operatorAccess.append(summary);
+    for (const child of [...box.children])
+      if (child !== mount) operatorAccess.append(child);
+    box.append(operatorAccess);
+    if (clerk.isSignedIn && !session?.user) {
+      mount.innerHTML = '<p class="notice amber">Dieses Konto hat noch keinen freigegebenen Betrieb.</p><button class="btn secondary compact" id="clerk-sign-out">Anderes Konto verwenden</button>';
+      $("#clerk-sign-out").onclick = async () => {
+        await clerk.signOut();
+        renderAuth();
+      };
+    } else clerk.mountSignIn(mount);
+  }
   $("#auth-form").onsubmit = async (e) => {
     e.preventDefault();
     const b = $("button[type=submit]", e.target);
@@ -285,6 +336,18 @@ function renderOperator() {
   const businesses = operatorState.businesses || [];
   $("#app").innerHTML =
     `<main class="operator-main" id="content" tabindex="-1"><header class="operator-header">${brand}<div class="actions"><span class="tag grey">Betreiberbereich</span><button class="btn secondary compact" id="operator-refresh">Aktualisieren</button><button class="icon-btn" id="operator-logout" aria-label="Abmelden">${icon("logout")}</button></div></header>${heading("Ihre Betriebe", "Gemeinsam einrichten, Wissen freigeben, Anschluss prüfen und manuell aktivieren.")}<div class="notice small">Vertrag und Zahlung verwalten Sie separat. Aktivierung ist Ihre Entscheidung. Eine lokale Nummernzuordnung beweist noch keine echte Verbindung. Pausieren stoppt neue KI-Anrufe, ändert aber keine Rufumleitung beim Kunden.</div><div class="operator-layout"><section class="card"><h2>Betrieb anlegen</h2><form id="create-business-form"><label class="field">Betriebsname<input name="businessName" maxlength="180" autocomplete="organization" required></label><label class="field">Inhaber-Mobilnummer<input name="phone" type="tel" placeholder="+491701234567" required></label><label class="check"><input type="checkbox" name="ownerVerified">Identität des Inhabers unabhängig geprüft</label><p class="small muted">Zum Beispiel im persönlichen Gespräch mit dem tatsächlichen Inhaber. Eine eingetragene Nummer allein ist keine Identitätsprüfung.</p><button class="btn" type="submit">Privaten Betrieb anlegen</button><p class="form-status" id="operator-error" role="alert"></p></form><hr class="divider"><h2>Betriebszustand</h2><div id="operator-operations" class="small muted">${operatorOperations(operatorState.operations)}</div></section><div class="stack">${businesses.map(operatorBusinessCard).join("") || '<section class="card"><h2>Noch kein Betrieb angelegt</h2><p class="small muted">Legen Sie Ihren ersten Betrieb an und prüfen Sie das Wissen gemeinsam mit dem Inhaber.</p></section>'}</div></div></main>`;
+  const ownerEmail = document.createElement("label");
+  ownerEmail.className = "field";
+  ownerEmail.innerHTML = 'Inhaber-E-Mail<input name="email" type="email" autocomplete="email" required maxlength="254">';
+  $("#create-business-form input[name=phone]").closest(".field").before(ownerEmail);
+  for (const business of businesses) {
+    const card = $(`[data-business-card="${business.id}"]`);
+    if (!card) continue;
+    const details = document.createElement("details");
+    details.className = "operator-number";
+    details.innerHTML = `<summary>Einladungs-E-Mail</summary><form data-owner-email="${esc(business.id)}"><label class="field">Inhaber-E-Mail<input name="ownerEmail" type="email" autocomplete="email" required maxlength="254" value="${esc(business.email || "")}"></label><button class="btn secondary compact" type="submit">E-Mail speichern</button></form>`;
+    card.append(details);
+  }
   const action = (work) => async (e) => {
     e?.preventDefault();
     try {
@@ -302,6 +365,15 @@ function renderOperator() {
     selectedBusiness = null;
     renderAuth();
   });
+  document.querySelectorAll("[data-owner-email]").forEach((form) => {
+    form.onsubmit = action(async (event) => {
+      await api(`/api/operator/businesses/${form.dataset.ownerEmail}`, {
+        ownerEmail: new FormData(form).get("ownerEmail"),
+      }, "PATCH");
+      await refresh();
+      toast("Einladungs-E-Mail gespeichert.");
+    });
+  });
   $("#create-business-form").onsubmit = async (e) => {
     e.preventDefault();
     const button = $("button[type=submit]", e.target);
@@ -311,6 +383,7 @@ function renderOperator() {
       const result = await api("/api/operator/businesses", {
         businessName: fields.businessName,
         phone: fields.phone,
+        email: fields.email,
         ownerVerified: fields.ownerVerified === "on",
       });
       await refresh();
@@ -441,7 +514,8 @@ function render() {
     };
   $("#logout").onclick = async () => {
     clearAudio();
-    await api("/api/auth/logout", {});
+    if (session.authMethod === "clerk") await clerk.signOut();
+    else await api("/api/auth/logout", {});
     session = null;
     state = null;
     selectedBusiness = null;

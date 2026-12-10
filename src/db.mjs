@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 export function openDatabase(path) {
   const db = new DatabaseSync(path);
   const version = db.prepare("PRAGMA user_version").get().user_version;
-  if (version > 1) {
+  if (version > 2) {
     db.close();
     throw new Error("Database schema is newer than this application.");
   }
@@ -131,6 +131,15 @@ export function openDatabase(path) {
       );
       INSERT INTO idempotency_age SELECT tenant_id,scope,key,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM idempotency;
       PRAGMA user_version=1;
+    `);
+      }
+      if (version < 2) {
+        db.exec(`
+      ALTER TABLE businesses ADD COLUMN owner_email TEXT;
+      ALTER TABLE businesses ADD COLUMN clerk_user_id TEXT;
+      CREATE UNIQUE INDEX businesses_owner_email ON businesses(owner_email) WHERE owner_email IS NOT NULL;
+      CREATE UNIQUE INDEX businesses_clerk_user_id ON businesses(clerk_user_id) WHERE clerk_user_id IS NOT NULL;
+      PRAGMA user_version=2;
     `);
       }
     });

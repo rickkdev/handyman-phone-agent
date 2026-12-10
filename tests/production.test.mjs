@@ -92,6 +92,7 @@ async function setup(t, overrides = {}) {
     const result = await admin("/api/operator/businesses", "POST", {
       businessName: name,
       phone,
+      email: `owner-${phone.replace(/\D/g, "")}@example.invalid`,
       ownerVerified: true,
     });
     assert.equal(result.status, 201, JSON.stringify(result.data));
@@ -539,7 +540,11 @@ test("migration preserves existing account and approved facts; newer schemas are
     getProfile(migrated, "legacy").approved.services,
     "Heizungswartung",
   );
-  assert.equal(migrated.prepare("PRAGMA user_version").get().user_version, 1);
+  assert.equal(migrated.prepare("PRAGMA user_version").get().user_version, 2);
+  assert.equal(
+    migrated.prepare("SELECT owner_email,clerk_user_id FROM businesses WHERE id='legacy'").get().owner_email,
+    null,
+  );
   migrated.exec("PRAGMA user_version=999");
   migrated.close();
   assert.throws(() => openDatabase(path), /newer/);

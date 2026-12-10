@@ -1,12 +1,12 @@
 # Application architecture
 
-Updated 7 December 2026 for the operator's code-first scope. There are no trials, application payment records, or monthly call quotas.
+Updated 10 December 2026 for the operator's code-first scope and Clerk customer login. There are no trials, application payment records, or monthly call quotas.
 
 ## Data ownership
 
 One Node process owns a SQLite database on persistent storage. Every business record is tenant-scoped. Authentication determines owner identity; a request's telephone number never grants tenant access.
 
-An operator is a separately provisioned account with an explicit role in business_access. Operator routes can select a target business. Owner routes always use the authenticated owner's tenant. Private invitations store token hashes, expire after 24 hours, and are consumed once. Recovery through a new invitation invalidates old invitations and sessions.
+An operator is a separately provisioned account with an explicit role in business_access. Operator routes can select a target business. Owner routes always use the authenticated owner's tenant. Clerk authenticates owners with verified email and password. The app maps a Clerk user ID to one business after its verified primary email matches the operator-managed owner email. The operator sends Clerk invitations from the dashboard. Operator login remains a local password session.
 
 business_access owns the lifecycle: setup, active, suspended. Activation requires independent owner verification, approved facts, and a unique number assignment. Payments and customer contracts are external operator decisions. There is no trial clock or monthly usage gate.
 
@@ -15,7 +15,7 @@ Profiles contain an editable draft and an approved version. A voice call stores 
 ## Module contracts
 
 - src/db.mjs owns atomic core schema initialization and user_version migration. Unknown newer versions are rejected before schema changes.
-- src/auth.mjs owns password hashing and sessions. src/control.mjs owns operator provisioning, invitations, lifecycle, local number assignment, audit, and usage projections.
+- src/auth.mjs owns operator password hashing and sessions. src/clerk-auth.mjs verifies Clerk sessions and links invited owners to businesses. src/control.mjs owns operator provisioning, invitations, lifecycle, local number assignment, audit, and usage projections.
 - src/server.mjs owns HTTP parsing, origin/host checks, CSRF, explicit proxy-address trust, authenticated routing, and the delivery/voice maintenance timers.
 - src/webhooks.mjs validates tenant-bound voice events and WhatsApp owner actions. The server verifies provider signatures, account, channel, and destination before invoking it.
 - src/delivery.mjs owns notification consent, inbound service windows, persisted send attempts, delivery receipts, and uncertain-send reconciliation. It never trusts a payload recipient over the verified owner link.

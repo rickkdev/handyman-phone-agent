@@ -2,16 +2,16 @@
 
 ## Sub-features
 
-Private enrollment, operator login, single-use owner invitation, separate browser sessions, and forbidden cross-business operator access.
+Invite-only Clerk customer login, operator login, owner-to-business email mapping, separate browser sessions, and forbidden cross-business operator access.
 
 ## How to get to it (user POV)
 
-Open the application and sign in with the operator's configured number and password. Create a business in the operator dashboard. Give its private invitation only to the independently verified owner. The owner opens the link and creates a password.
+Open the application and sign in with the operator's configured number and password. Create a business with the owner's email in the operator dashboard. Choose **Inhaber einladen** to send the Clerk invitation. The owner opens the email, verifies the invited address, and sets a password.
 
 ## Driving it with Playwright
 
-The driver fills `#auth-form`, creates two businesses through `#create-business-form`, and accepts each invitation through `#invite-form` in a separate context. It checks that the invitation token leaves the address and the owner has no operator creation or return controls. Read-only requests confirm distinct business IDs and a 403 for owner access to another business's operator endpoint.
+The driver removes Clerk credentials, uses the local one-time invitation fixture, and creates two businesses through `#create-business-form` with fictional email addresses. It accepts each invitation in a separate context. It checks that the invitation token leaves the address and the owner has no operator creation or return controls. Read-only requests confirm distinct business IDs and a 403 for owner access to another business's operator endpoint.
 
 ## Gotchas
 
-The temporary operator comes from bootstrap environment variables. The driver uses fictional phone numbers and never sends verification codes. WhatsApp possession checks and real owner identity require separate evidence. Expired and reused invitation behavior is covered by the application tests.
+The temporary operator comes from bootstrap environment variables. The driver uses fictional phone numbers and email addresses and never sends invitation emails or verification codes. WhatsApp possession checks and real owner identity require separate evidence. Expired and reused local invitation behavior is covered by the application tests.

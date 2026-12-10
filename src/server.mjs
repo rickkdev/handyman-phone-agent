@@ -4,7 +4,9 @@ import { resolve, extname, sep } from "node:path";
 import { timingSafeEqual, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { openDatabase, transaction } from "./db.mjs";
+import { createClerkClient } from "@clerk/backend";
 import { register, login, sessionFor, sessionCookie } from "./auth.mjs";
+import { clerkSessionFor } from "./clerk-auth.mjs";
 import {
   AppError,
   fail,
@@ -194,6 +196,9 @@ function getState(db, tenantId, config) {
 }
 export function createApp(config) {
   const db = openDatabase(config.databasePath);
+  const clerkClient = config.clerkSecretKey
+    ? createClerkClient({ secretKey: config.clerkSecretKey })
+    : null;
   initializeDelivery(db);
   try {
     bootstrapOperator(db, config);
@@ -481,7 +486,19 @@ export function createApp(config) {
           status.storage.backup.offHostStale;
         return send(degraded ? 503 : 200, { ok: !degraded, ...status });
       }
-      const session = sessionFor(db, request);
+      if (path === "/api/auth/config" && method === "GET")
+        return send(200, { publishableKey: config.clerkPublishableKey || null });
+      const session = request.headers.authorization?.startsWith("Bearer ")
+        ? clerkClient
+          ? await clerkSessionFor(
+              request,
+              db,
+              clerkClient,
+              config.clerkSecretKey,
+              config.publicOrigin || `${config.production ? "https" : "http"}://${request.headers.host}`,
+            )
+          : null
+        : sessionFor(db, request);
       if (path === "/api/session" && method === "GET")
         return send(
           200,
@@ -489,6 +506,7 @@ export function createApp(config) {
             ? {
                 user: session.user,
                 csrfToken: session.csrfToken,
+                authMethod: session.authMethod || "local",
                 enrollmentMode: config.privateEnrollment ? "private" : "public",
               }
             : {
@@ -524,6 +542,7 @@ export function createApp(config) {
         let tenantId = session.tenantId;
         if (
           !["GET", "HEAD"].includes(method) &&
+          session.authMethod !== "clerk" &&
           !secretMatches(request.headers["x-csrf-token"], session.csrfToken)
         )
           fail(
@@ -555,16 +574,15 @@ export function createApp(config) {
             );
             return send(200, result);
           }
-          if (path === "/api/operator/businesses" && method === "POST")
-            return send(
-              201,
-              provisionBusiness(
-                db,
-                config,
-                session.tenantId,
-                await jsonBody(request),
-              ),
+          if (path === "/api/operator/businesses" && method === "POST") {
+            const result = provisionBusiness(
+              db,
+              config,
+              session.tenantId,
+              await jsonBody(request),
             );
+            return send(201, result);
+          }
           const businessPath = path.match(
             /^\/api\/operator\/businesses\/([a-f0-9-]{36})(?:\/(.+))?$/,
           );
@@ -582,11 +600,24 @@ export function createApp(config) {
                   await jsonBody(request),
                 ),
               );
-            if (action === "invite" && method === "POST")
-              return send(
-                201,
-                inviteOwner(db, config, session.tenantId, tenantId),
-              );
+            if (action === "invite" && method === "POST") {
+              if (!clerkClient)
+                return send(201, inviteOwner(db, config, session.tenantId, tenantId));
+              const owner = ownerBusiness(db, tenantId);
+              if (!owner.owner_email)
+                fail(409, "Für diesen Betrieb fehlt eine E-Mail-Adresse.");
+              const invitation = await clerkClient.invitations.createInvitation({
+                emailAddress: owner.owner_email,
+                redirectUrl: config.publicOrigin || `http://${request.headers.host}`,
+                ignoreExisting: true,
+                publicMetadata: { tenantId },
+              });
+              audit(db, session.tenantId, tenantId, "clerk_owner_invitation", invitation.id);
+              return send(201, {
+                url: invitation.url,
+                expiresAt: new Date(invitation.createdAt + 30 * 86400000).toISOString(),
+              });
+            }
             if (action === "number" && method === "PUT")
               return send(
                 200,
@@ -896,8 +927,19 @@ export function createApp(config) {
         "Content-Type": mime[extname(file)],
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy":
-          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+        "Content-Security-Policy": [
+          "default-src 'self'",
+          `script-src 'self' ${config.clerkFrontendOrigin} https://challenges.cloudflare.com https://*.protect.clerk.com`,
+          "style-src 'self' 'unsafe-inline'",
+          "img-src 'self' data: https://img.clerk.com",
+          "media-src 'self' blob:",
+          `connect-src 'self' ${config.clerkFrontendOrigin} https://*.protect.clerk.com:* https://clerk-telemetry.com https://*.clerk-telemetry.com`,
+          "worker-src 'self' blob:",
+          "frame-src 'self' https://challenges.cloudflare.com https://*.protect.clerk.com",
+          "frame-ancestors 'none'",
+          "base-uri 'self'",
+          "form-action 'self'",
+        ].join("; "),
         "Permissions-Policy": "microphone=(self)",
         "Referrer-Policy": "same-origin",
       });

@@ -126,6 +126,14 @@ export function validateConfig(config) {
       throw new Error(
         "S3 backups require HTTPS origin, bucket, region and scoped credentials.",
       );
+  if (Boolean(config.clerkPublishableKey) !== Boolean(config.clerkSecretKey))
+    throw new Error("Set both CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY.");
+  if (
+    config.clerkPublishableKey &&
+    (!config.clerkPublishableKey.startsWith("pk_") ||
+      !config.clerkSecretKey.startsWith("sk_"))
+  )
+    throw new Error("Clerk keys must be valid publishable and secret keys.");
   }
   return config;
 }
@@ -159,6 +167,11 @@ export function loadConfig(environment = process.env) {
       .filter(Boolean),
     operatorPhone: environment.OPERATOR_PHONE || "",
     operatorPassword: environment.OPERATOR_PASSWORD || "",
+    clerkPublishableKey: environment.CLERK_PUBLISHABLE_KEY || "",
+    clerkSecretKey: environment.CLERK_SECRET_KEY || "",
+    clerkFrontendOrigin: environment.CLERK_PUBLISHABLE_KEY
+      ? `https://${Buffer.from(environment.CLERK_PUBLISHABLE_KEY.split("_")[2] || "", "base64").toString("utf8").replace(/\$$/, "")}`
+      : "",
     privateEnrollment: true,
     enforceLifecycle: true,
     voiceEnabled: environment.ENABLE_VOICE_WEBHOOK === "1",

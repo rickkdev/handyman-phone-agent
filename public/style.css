@@ -2123,7 +2123,7 @@ dialog::backdrop {
 }
 .flow-replay:hover { color: #594775; background: #f1ecf8; }
 .flow-replay span { font-size: 17px; }
-.bubble-stage { position: relative; height: 365px; }
+.bubble-stage { position: relative; height: 600px; }
 .incoming-call {
   position: absolute;
   z-index: 1;
@@ -2180,84 +2180,90 @@ dialog::backdrop {
 .whatsapp-card {
   position: absolute;
   width: 300px;
-  top: 12px;
+  height: 570px;
+  top: 10px;
   left: calc(50% - 150px);
-  overflow: hidden;
-  border: 1px solid #d6ddd8;
-  border-radius: 18px;
-  background: #efeae2;
-  box-shadow: 0 22px 65px #9c87b633;
+  padding: 6px;
+  border: 3px solid #4d4d52;
+  border-radius: 47px;
+  background: #17181b;
+  box-shadow: inset 0 0 0 1px #000, 0 28px 65px #73628738, 0 5px 12px #24202b26;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  color: #141414;
   text-align: left;
   animation: whatsapp-arrive 8s ease-out infinite both;
 }
+.whatsapp-card::before, .whatsapp-card::after {
+  content: "";
+  position: absolute;
+  width: 3px;
+  border-radius: 2px;
+  background: #58585d;
+}
+.whatsapp-card::before { left: -5px; top: 105px; height: 52px; box-shadow: 0 65px #58585d; }
+.whatsapp-card::after { right: -5px; top: 151px; height: 72px; }
+.iphone-screen {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 37px;
+  background: #f7f5f0 url("/whatsapp-wallpaper.svg") repeat;
+  background-size: 180px 240px;
+}
+.iphone-status {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  height: 43px;
+  padding: 0 20px;
+  background: #fafafae8;
+  font-size: 11px;
+  font-weight: 600;
+}
+.iphone-island { position: absolute; top: 9px; left: calc(50% - 40px); width: 80px; height: 23px; border-radius: 16px; background: #090909; }
+.iphone-indicators svg { display: block; width: 39px; height: 13px; }
 .wa-header {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 11px 12px;
-  color: #fff;
-  background: #075e54;
+  flex-shrink: 0;
+  gap: 7px;
+  padding: 7px 10px 10px 5px;
+  border-bottom: 1px solid #0000000a;
+  background: #fafafae8;
+  backdrop-filter: blur(15px);
 }
-.wa-back { font-size: 27px; line-height: 1; }
-.wa-avatar {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  color: #075e54;
-  background: #d7eee3;
-  font-size: 24px;
-  font-family: Georgia, serif;
-}
-.wa-header > div { display: grid; gap: 3px; }
-.wa-header strong { font-size: 13px; }
-.wa-header small { font-size: 9px; color: #cce5dd; }
-.wa-phone { margin-left: auto; }
-.wa-phone svg { width: 17px; height: 17px; }
-.wa-conversation {
-  height: 215px;
-  padding: 12px 14px;
-  background-image: radial-gradient(ellipse at 8px 8px, transparent 5px, #d7d0c74a 5px 6px, transparent 6px), radial-gradient(ellipse at 28px 30px, transparent 6px, #d7d0c74a 6px 7px, transparent 7px);
-  background-size: 42px 45px;
-}
-.wa-day {
-  display: block;
-  width: fit-content;
-  margin: 0 auto 15px;
-  padding: 4px 9px;
-  border-radius: 5px;
-  background: #fff9;
-  color: #68716e;
-  font-size: 9px;
-}
-.wa-message {
-  position: relative;
-  margin-left: 18px;
-  padding: 11px 12px 6px;
-  border-radius: 7px 0 7px 7px;
-  color: #25342b;
-  background: #d9fdd3;
-  box-shadow: 0 1px 1px #0002;
-  font-size: 11px;
-  line-height: 1.5;
-}
-.wa-message::after {
-  position: absolute;
-  right: -7px;
-  top: 0;
-  border-top: 8px solid #d9fdd3;
-  border-right: 8px solid transparent;
-  content: "";
-}
-.wa-message strong { font-size: 11px; }
-.wa-message p { margin: 8px 0; }
-.wa-time { display: block; text-align: right; color: #718475; font-size: 8px; }
-.wa-time > span { color: #53bdeb; font-size: 12px; letter-spacing: -3px; margin-left: 3px; }
-.wa-compose { display: flex; align-items: center; gap: 8px; padding: 6px 9px; }
-.wa-compose > span:first-child { flex: 1; padding: 8px 12px; border-radius: 20px; background: #fff; color: #8a928d; font-size: 10px; }
-.wa-compose > span:last-child { display: grid; place-items: center; width: 29px; height: 29px; border-radius: 50%; color: #fff; background: #008069; }
-.wa-compose svg { width: 15px; height: 15px; }
+.wa-back, .wa-phone, .wa-video { color: #008b65; }
+.wa-back svg { width: 18px; height: 25px; }
+.wa-avatar { display: grid; place-items: center; flex-shrink: 0; width: 31px; height: 31px; border-radius: 50%; color: #fff; background: #2b2541; font-family: Georgia, serif; font-size: 25px; }
+.wa-header > div { display: grid; gap: 2px; min-width: 0; }
+.wa-header strong { font-size: 12px; font-weight: 600; }
+.wa-header small { font-size: 8px; color: #828282; }
+.wa-video { margin-left: auto; }
+.wa-phone { margin-left: 6px; }
+.wa-phone svg, .wa-video svg { display: block; width: 18px; height: 18px; }
+.wa-video svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.wa-conversation { flex: 1; min-height: 0; padding: 14px 10px 10px; }
+.wa-day { display: block; width: fit-content; margin: 0 auto 12px; padding: 4px 10px; border-radius: 8px; background: #fffaf0d9; box-shadow: 0 1px 2px #00000008; color: #686966; font-size: 9px; font-weight: 500; }
+.wa-encryption { display: flex; align-items: center; gap: 5px; max-width: 220px; margin: 0 auto 19px; padding: 6px 8px; border-radius: 9px; background: #fff5c9d6; color: #8d7b4c; font-size: 8px; line-height: 1.4; text-align: center; }
+.wa-encryption svg { flex-shrink: 0; width: 12px; height: 12px; }
+.wa-message { position: relative; width: fit-content; max-width: 222px; padding: 9px 10px 5px; border-radius: 14px; box-shadow: 0 1px 1px #0000000d; font-size: 12px; line-height: 1.4; letter-spacing: -.12px; }
+.wa-incoming { margin-right: 22px; background: #fff; border-bottom-left-radius: 4px; }
+.wa-outgoing { margin: 10px 0 0 auto; max-width: 205px; background: #d9fdd3; border-bottom-right-radius: 4px; }
+.wa-message strong { font-size: 12px; font-weight: 600; }
+.wa-message p { margin: 7px 0; }
+.wa-time { display: flex; justify-content: flex-end; align-items: center; gap: 3px; margin-top: 3px; color: #7d827e; font-size: 8px; line-height: 12px; }
+.wa-read { width: 15px; height: 10px; fill: none; stroke: #53bdeb; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.wa-compose { display: flex; align-items: center; flex-shrink: 0; gap: 9px; padding: 9px 10px 5px; color: #008b65; background: #fafafae8; backdrop-filter: blur(15px); }
+.wa-plus svg { display: block; width: 20px; height: 20px; }
+.wa-input { display: flex; align-items: center; justify-content: space-between; flex: 1; min-width: 0; height: 29px; padding: 0 8px 0 10px; border: 1px solid #d5d5d5; border-radius: 18px; background: #ffffffc9; color: #b2b2b2; font-size: 11px; }
+.wa-input svg { width: 15px; height: 15px; color: #959595; }
+.wa-camera svg, .wa-mic svg { display: block; width: 20px; height: 20px; }
+.wa-compose svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.iphone-home { display: grid; place-items: center; flex-shrink: 0; height: 21px; padding-top: 7px; background: #fafafae8; }
+.iphone-home span { width: 96px; height: 4px; border-radius: 3px; background: #171717; }
 @keyframes soap-wave { to { height: 5px; opacity: .35; } }
 @keyframes bubble-inflate {
   0% { opacity: 0; transform: scale(.3); }
@@ -2328,7 +2334,7 @@ dialog::backdrop {
     gap: 15px 20px;
   }
   .call-flow { margin-top: 24px; }
-  .bubble-stage { height: 400px; }
+  .bubble-stage { height: 665px; }
   .incoming-call { top: 0; left: 50%; transform: translateX(-50%) rotate(-4deg); width: max-content; }
   .call-flow-note { display: none; }
   .soap-bubble, .bubble-burst { top: 115px; }

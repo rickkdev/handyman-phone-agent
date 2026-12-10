@@ -2109,7 +2109,7 @@ dialog::backdrop {
   width: min(800px, 100%);
   margin: 26px auto 0;
 }
-.bubble-stage { position: relative; height: 425px; }
+.bubble-stage { position: relative; height: 545px; }
 .incoming-call {
   position: absolute;
   z-index: 1;
@@ -2166,7 +2166,7 @@ dialog::backdrop {
 .whatsapp-card {
   position: absolute;
   width: 300px;
-  height: 400px;
+  height: 520px;
   top: 10px;
   left: calc(50% - 150px);
   padding: 6px;
@@ -2236,6 +2236,12 @@ dialog::backdrop {
 .wa-message strong { font-size: inherit; font-weight: 600; }
 .wa-message p { margin: 0 0 8px; font: inherit; }
 .wa-message p:last-of-type { margin-bottom: 0; }
+.wa-message .wa-message-title { margin-bottom: 10px; }
+.wa-details { display: grid; gap: 8px; }
+.wa-details p { display: flex; align-items: flex-start; gap: 7px; margin: 0; }
+.wa-details p > span:first-child { flex: 0 0 17px; text-align: center; }
+.wa-summary { margin-top: 10px; padding-top: 9px; border-top: 1px solid #e8ece8; }
+.wa-summary p:first-child { margin-bottom: 5px; }
 .wa-message a { color: #007aff; text-decoration: underline; text-underline-offset: 2px; }
 .wa-message a:focus-visible { outline: 2px solid #007aff; outline-offset: 2px; }
 .wa-time-space { display: inline-block; width: 35px; }
@@ -2318,7 +2324,7 @@ dialog::backdrop {
     gap: 15px 20px;
   }
   .call-flow { margin-top: 24px; }
-  .bubble-stage { height: 490px; }
+  .bubble-stage { height: 630px; }
   .incoming-call { top: 0; left: 50%; transform: translateX(-50%) rotate(-4deg); width: max-content; }
   .call-flow-note { display: none; }
   .soap-bubble, .bubble-burst { top: 115px; }

@@ -14,6 +14,7 @@ export function landingPage({ publicOnly = false } = {}) {
       </div>
       <div class="option-visual" aria-label="Beispiel: vom Anruf zum WhatsApp-Hinweis">
         <article class="call-step"><div class="option-call"><span class="call-symbol brand-avatar" aria-hidden="true">BH</span><div><strong>Lisa Bergmann ruft an</strong><small>buerohelfer.ai nimmt entgegen</small></div><span class="call-dot"></span></div><p>Sie arbeiten weiter.<br>Ihr Empfang hört zu.</p></article>
+        <div class="process-step" aria-hidden="true"><span class="option-burst"></span><div class="option-bubble"><div class="option-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
         <article class="result-step"><div class="phone-slot"><div class="whatsapp-card">
           <div class="iphone-screen"><div class="iphone-status"><span>9:41</span><span class="iphone-island"></span><span>▮▮▮ ▰</span></div>
           <div class="wa-header"><span class="wa-back">${icon("left")}</span><span class="wa-avatar brand-avatar" aria-hidden="true">BH</span><div><strong>buerohelfer.ai</strong><small>WhatsApp · Beispiel</small></div><span class="wa-phone">${icon("phone")}</span></div>

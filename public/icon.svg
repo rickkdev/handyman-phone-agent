@@ -1,9 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <g stroke="#2b2541" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M12 32v-5a20 20 0 0 1 40 0v5"/>
-    <rect x="8" y="28" width="9" height="16" rx="4.5"/>
-    <rect x="47" y="28" width="9" height="16" rx="4.5"/>
-    <path d="M25 29v4m14-4v4M25 42q7 8 14 0M51 44v2a9 9 0 0 1-9 9h-7"/>
-  </g>
-  <rect x="29" y="52" width="10" height="6" rx="3" fill="#2b2541"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="16" fill="#a68acc"/>
+  <text x="32" y="33" text-anchor="middle" dominant-baseline="central" fill="#2b2541" font-family="Inter, system-ui, sans-serif" font-size="27" font-weight="750" letter-spacing="-1">BH</text>
 </svg>

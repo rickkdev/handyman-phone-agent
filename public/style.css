@@ -15,6 +15,8 @@
   --line: #e1e6de;
   --lime: #d8e9b4;
   --paper: #fff;
+  --brand-accent: #a68acc;
+  --brand-ink: #2b2541;
   --amber: #9a672b;
 }
 * {
@@ -122,9 +124,19 @@ svg {
   color: var(--green);
   text-decoration: none;
 }
-.brand img {
-  width: 35px;
-  height: 35px;
+.brand-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--brand-accent);
+  color: var(--brand-ink);
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1;
+  letter-spacing: -0.5px;
 }
 .eyebrow {
   font-size: 11px;
@@ -440,10 +452,6 @@ dialog::backdrop {
 }
 .auth-story .brand {
   color: #f5f7ea;
-}
-.auth-story .brand img {
-  background: #d6e8ac;
-  border-radius: 10px;
 }
 .auth-copy {
   max-width: 490px;
@@ -765,8 +773,6 @@ dialog::backdrop {
   font-size: 11px;
 }
 .landing-page .brand { color: var(--landing-ink); }
-.landing-page .brand img { width: 40px; height: 40px; }
-.landing-footer .brand img { width: 32px; height: 32px; }
 .landing-page .btn.secondary { border-color: #ded6e9; color: var(--landing-ink); background: transparent; border-radius: 30px; }
 .landing-page .btn:hover { background: #4a3b61; }
 .landing-page .btn.secondary:hover { color: var(--landing-ink); background: #f0eaf7; }
@@ -797,10 +803,6 @@ dialog::backdrop {
 .sidebar .brand {
   font-size: 19px;
   margin: 0 7px 35px;
-}
-.sidebar .brand img {
-  width: 31px;
-  height: 31px;
 }
 .business-switch {
   display: flex;
@@ -2190,8 +2192,7 @@ dialog::backdrop {
 }
 .wa-back, .wa-phone { color: #008b65; }
 .wa-back svg { width: 18px; height: 25px; }
-.wa-avatar { display: grid; place-items: center; flex-shrink: 0; width: 31px; height: 31px; border-radius: 50%; background: #ede8f3; }
-.wa-avatar img { width: 27px; height: 27px; }
+.wa-avatar { width: 31px; height: 31px; }
 .wa-header > div { display: grid; gap: 2px; min-width: 0; }
 .wa-header strong { font-size: 12px; font-weight: 600; }
 .wa-header small { font-size: 8px; color: #828282; }
@@ -2289,10 +2290,6 @@ dialog::backdrop {
   .landing-nav .brand {
     gap: 8px;
     font-size: 17px;
-  }
-  .landing-nav .brand img {
-    width: 30px;
-    height: 30px;
   }
   .landing-nav nav {
     display: none;
@@ -2550,7 +2547,6 @@ dialog::backdrop {
   .login-panel { display: contents; }
   .login-header { order: 0; flex-direction: row; align-items: center; gap: 12px; }
   .login-header .brand { font-size: 21px; gap: 8px; }
-  .login-header .brand img { width: 30px; height: 30px; }
   .login-back { font-size: 12px; }
   .login-content { order: 2; padding: 8px 0; }
   .login-content h1 { font-size: 34px; }
@@ -2560,3 +2556,5 @@ dialog::backdrop {
   .login-visual::after,
   .login-visual-copy { display: none; }
 }
+
+.incoming-call-icon.brand-avatar { border-radius: 8px; background: var(--brand-accent); color: var(--brand-ink); }

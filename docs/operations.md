@@ -1,5 +1,7 @@
 # Operate and recover Werkannahme
 
+For the hosted Vercel/Supabase product, use [the full-product operations and recovery guide](full-product-deployment.md). It uses database leases, Supabase Cron and encrypted PostgreSQL snapshots in private Storage. The persistent-directory, SQLite backup and container commands below apply to local operation and the preserved rollback source.
+
 This procedure prepares one application process with SQLite on persistent storage. Deployment, provider changes, real calls, messages, and production data deletion require the operator's separate permission. The code and synthetic checks do not prove a running production service.
 
 ## Start the application

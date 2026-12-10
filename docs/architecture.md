@@ -1,5 +1,7 @@
 # Application architecture
 
+The hosted product now uses Vercel Functions and Supabase PostgreSQL. [The deployment guide](full-product-deployment.md) describes the current serverless persistence, scheduling, identity migration and recovery boundaries. SQLite remains the local development and fixture backend and the preserved source for rollback. The historical process and storage details below describe that local mode.
+
 Updated 10 December 2026 for the operator's code-first scope and Clerk customer login. There are no trials, application payment records, or monthly call quotas.
 
 ## Data ownership

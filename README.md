@@ -6,15 +6,13 @@ German AI telephone reception for two independently managed businesses. The oper
 
 Contracts and payments are separate. The application has no billing integration, trial period, or monthly call quota. It reports usage and provider-reported costs.
 
-## Host the landing page on Vercel
+## Host the complete product on Vercel
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Frickkdev%2Fhandyman-phone-agent)
+The checked-in configuration serves the public site, Clerk login, owner and operator dashboards, application endpoints and browser voice tools through a Vercel Function. Supabase PostgreSQL stores persistent data and shared security state. Supabase Cron invokes maintenance each minute. Encrypted database snapshots go to private Supabase Storage.
 
-Use the button to create your own copy, or import this GitHub repository into Vercel for deployments from this repository. Use the repository root, the **Other** framework preset, and Node.js **24.x**. The checked-in `vercel.json` sets the build command to `npm run build:landing` and the output directory to `dist-landing`.
+Follow [the full-product deployment guide](docs/full-product-deployment.md) for verified SQLite import, required server environment variables, preserved Clerk identities, DNS, backups and recovery. The existing public installation is [buerohelfer.ai](https://www.buerohelfer.ai). Production Clerk DNS verification and the real Vapi conversation remain acceptance gates until explicitly verified.
 
-The landing-page build needs no environment variables. It publishes the public website and legal pages. The authenticated application, SQLite database, phone reception, and WhatsApp integrations need a separate persistent Node.js server.
-
-Before publishing a fork, replace the business details, legal text, domain, and demo-booking link with your own. See [the landing-page hosting guide](docs/landing-launch.md) and [Vercel's Git import instructions](https://vercel.com/docs/git).
+`npm run build:landing` remains available as a separate static export. It does not publish the authenticated product. Before publishing a fork, replace the business details, legal text, domain and demo-booking link with your own.
 
 ## Run locally
 
@@ -28,13 +26,15 @@ Use Node 24 or later.
 
 First startup creates the operator. Remove `OPERATOR_PHONE` and `OPERATOR_PASSWORD` afterward if desired; the account persists. Keep `ADMIN_EMAIL` configured for Clerk operator access. On an existing installation, set `ADMIN_EMAIL` and restart to enable email login for the existing operator. The runtime has private enrollment. Owners accept their invitation, then sign in with the invited email address and their password.
 
-The example environment file describes production variables. It is a template, not usable credentials. Production requires HTTPS, persistent storage, an independent webhook secret, and explicit provider configuration. Production never loads the sibling project's environment.
+The deployment guide lists production variables. Vercel production requires PostgreSQL, HTTPS, independent webhook and cron secrets, and explicit provider configuration. Production never loads the sibling project's environment.
 
 ## Verify
 
-- `npm run verify` runs application, isolation, webhook, delivery, migration, and recovery tests.
+- `npm run verify` runs application, isolation, webhook, delivery, migration, and recovery tests. Set `TEST_POSTGRES_URL` to an isolated local cluster to include actual PostgreSQL checks.
 - `npm run verify:ui` starts an isolated app and headless browser, drives the operator and two owners through the real UI, writes evidence under `.audit/ui-verification/`, and removes temporary data.
 - `npm run verify:ui:failure-control` must exit nonzero with the planted doctor mismatch. Its evidence remains under `.audit/ui-failure-control/`.
+
+Set `VERIFY_POSTGRES_URL` to an isolated local PostgreSQL cluster to run the browser journeys against a disposable migrated database.
 
 The browser driver uses installed Chrome/Edge when available. Otherwise install Playwright Chromium with `npx playwright install chromium`. The project verification skill is at `.agents/skills/verify/SKILL.md`.
 
@@ -44,4 +44,4 @@ Provider integrations default to disabled. Fixture success and simulated recepti
 
 Start with the [operator guide](docs/operator-guide.md). Configuration, encrypted backups, clean-instance restore, monitoring, and container instructions are in [operations](docs/operations.md). Provider steps are in [phone setup](docs/phone-setup.md) and [WhatsApp setup](docs/whatsapp-setup.md).
 
-The [production checklist](docs/production-checklist.md) separates verified code from outstanding live acceptance and future customer-specific activation. [Current decisions](docs/launch-decisions.md) records the revised scope and hosting recommendation. No production service has been deployed.
+The [production checklist](docs/production-checklist.md) separates verified code from outstanding live acceptance and future customer-specific activation. [Current decisions](docs/launch-decisions.md) records the revised scope and hosting recommendation. The full product is deployed on Vercel with Supabase PostgreSQL; consult the deployment acceptance record for remaining live checks.

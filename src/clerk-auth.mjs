@@ -5,7 +5,7 @@ export async function clerkSessionFor(
   db,
   clerkClient,
   secretKey,
-  origin,
+  authorizedParties,
   adminEmail,
 ) {
   const authorization = request.headers.authorization || "";
@@ -15,7 +15,7 @@ export async function clerkSessionFor(
   try {
     claims = await verifyToken(token, {
       secretKey,
-      authorizedParties: [origin],
+      authorizedParties,
     });
   } catch {
     return null;

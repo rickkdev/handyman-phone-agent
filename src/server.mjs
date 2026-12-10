@@ -502,7 +502,9 @@ export function createApp(config) {
               db,
               clerkClient,
               config.clerkSecretKey,
-              config.publicOrigin || `${config.production ? "https" : "http"}://${request.headers.host}`,
+              config.production
+                ? [config.publicOrigin]
+                : [config.publicOrigin, baseOrigin, baseOrigin.replace("127.0.0.1", "localhost")].filter(Boolean),
               config.adminEmail,
             )
           : null

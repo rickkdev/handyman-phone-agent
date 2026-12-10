@@ -58,6 +58,8 @@ import {
   processDeliveries,
   deliveryStatus,
   preferencesFor,
+  whatsappRecipient,
+  changeWhatsappRecipient,
   retryDelivery,
   resolveUncertain,
 } from "./delivery.mjs";
@@ -116,6 +118,8 @@ function getState(db, tenantId, config) {
   const link = db
     .prepare("SELECT sender FROM whatsapp_links WHERE tenant_id=?")
     .get(tenantId);
+  const recipient = whatsappRecipient(db, tenantId);
+  const whatsappLinked = recipient.verified === 1 && link?.sender === `whatsapp:${recipient.phone}`;
   const profile = getProfile(db, tenantId);
   const service = db
     .prepare("SELECT status FROM business_access WHERE tenant_id=?")
@@ -131,7 +135,16 @@ function getState(db, tenantId, config) {
     profile,
     service,
     usage: usageFor(db, tenantId),
-    whatsapp: preferencesFor(db, tenantId),
+    whatsapp: {
+      ...preferencesFor(db, tenantId),
+      recipient: recipient.phone,
+      linked: whatsappLinked,
+      senderNumber: config.whatsappSenderNumber || null,
+      webhookEnabled: config.whatsappEnabled === true,
+      deliveryEnabled: config.deliveryEnabled === true,
+      templateConfigured: /^HX[a-fA-F0-9]{32}$/.test(config.whatsappTemplateSid || ""),
+      templateApproved: config.whatsappTemplateApproved === true,
+    },
     calls: callsFor(db, tenantId),
     callbacks: callbacksFor(db, tenantId),
     blocks: db
@@ -155,7 +168,7 @@ function getState(db, tenantId, config) {
           ? "enabled_not_verified"
           : "assigned_not_verified"
         : "not_connected",
-      whatsapp: link
+      whatsapp: whatsappLinked
         ? config.deliveryEnabled
           ? "linked_delivery_enabled"
           : "linked_delivery_disabled"
@@ -668,7 +681,7 @@ export function createApp(config) {
               return send(200, { ok: true });
             }
             if (
-              !/^(state|export|profile(?:\/(?:approve|extract))?|voice\/transcribe|callbacks(?:\/[a-f0-9-]{36})?|availability|blocks(?:\/[a-f0-9-]{36})?|demo\/(?:reception|whatsapp)|assistant|whatsapp\/link)$/.test(
+              !/^(state|export|profile(?:\/(?:approve|extract))?|voice\/transcribe|callbacks(?:\/[a-f0-9-]{36})?|availability|blocks(?:\/[a-f0-9-]{36})?|demo\/(?:reception|whatsapp)|assistant|whatsapp\/(?:link|recipient))$/.test(
                 action || "",
               )
             )
@@ -838,10 +851,14 @@ export function createApp(config) {
             ),
           );
         }
+        if (path === "/api/whatsapp/recipient" && method === "POST") {
+          const input = await jsonBody(request);
+          return send(200, transaction(db, () => changeWhatsappRecipient(db, tenantId, input.phone)));
+        }
         if (path === "/api/whatsapp/link" && method === "POST")
           return send(
             200,
-            transaction(db, () => newLink(db, tenantId)),
+            transaction(db, () => newLink(db, tenantId, config)),
           );
         if (path === "/api/onboarding-call" && method === "POST") {
           const input = await jsonBody(request);

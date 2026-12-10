@@ -18,8 +18,8 @@ Twilio requires an eligible sender, WhatsApp account, and the appropriate busine
 ## Link each owner
 
 1. Verify the business owner's identity through the assisted onboarding procedure.
-2. In that owner's authenticated dashboard, generate a one-use WhatsApp link code.
-3. From the same owner number recorded on the business account, send `Verbinden CODE` to the configured sender.
+2. In that owner's authenticated dashboard, open WhatsApp and save the desired WhatsApp recipient number with its international prefix. The default is the account phone. Changing it leaves the account and business phone unchanged, invalidates old link codes and consent, unlinks the old sender, and suppresses unsent jobs. A number already assigned to another account is rejected. Wait for any in-flight send to finish before changing the number.
+3. Generate a one-use WhatsApp link code. From the saved recipient number, send `Verbinden CODE` to the configured sender. The dashboard shows the command, expiry, sender, and remaining connection requirements.
 4. Send `Benachrichtigungen erlauben` to allow new call notifications. Linking alone does not grant notification consent.
 5. Send `Benachrichtigungen` to inspect consent status. Send `STOP` to stop notifications. `START` permits new notifications again.
 6. Exercise `Profil`, a profile edit, the explicit version approval command, callback inspection, and a callback action. Verify the same saved state in the dashboard.

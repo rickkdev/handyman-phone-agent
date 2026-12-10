@@ -31,6 +31,7 @@ function setup(t) {
   db.exec(`PRAGMA foreign_keys=ON;
     CREATE TABLE businesses(id TEXT PRIMARY KEY,owner_phone TEXT NOT NULL,phone_verified INTEGER NOT NULL);
     CREATE TABLE whatsapp_links(sender TEXT PRIMARY KEY,tenant_id TEXT NOT NULL REFERENCES businesses(id));
+    CREATE TABLE whatsapp_recipients(tenant_id TEXT PRIMARY KEY REFERENCES businesses(id),phone TEXT NOT NULL UNIQUE,verified INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE calls(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,provider_id TEXT,source TEXT NOT NULL);
     CREATE TABLE business_access(tenant_id TEXT PRIMARY KEY,status TEXT NOT NULL);
     CREATE TABLE outbox(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL REFERENCES businesses(id),kind TEXT NOT NULL,
@@ -487,4 +488,63 @@ test("blocked tenant backlog cannot starve another tenant's eligible delivery", 
   await processDeliveries(db, config, options);
   assert.equal(requests, 1);
   assert.equal(state("z-eligible").state, "provider_accepted");
+});
+
+test("delivery uses the selected verified recipient while ignoring account-phone verification", async (t) => {
+  const { db, enqueue, state, optIn, status } = setup(t);
+  const recipient = "whatsapp:+4915333333333";
+  db.prepare("INSERT INTO whatsapp_recipients VALUES('a',?,0)").run(recipient.slice(9));
+  db.prepare("UPDATE whatsapp_links SET sender=? WHERE tenant_id='a'").run(recipient);
+  db.prepare("UPDATE businesses SET phone_verified=0 WHERE id='a'").run();
+  optIn();
+  enqueue("selected");
+  let requests = 0;
+  const fetchImpl = async (_, options) => {
+    requests++;
+    assert.equal(options.body.get("To"), recipient);
+    return accepted("SMselected");
+  };
+  await processDeliveries(db, config, { now: () => at, fetchImpl });
+  assert.equal(requests, 0);
+  assert.equal(state("selected").state, "blocked");
+  db.prepare("UPDATE whatsapp_recipients SET verified=1 WHERE tenant_id='a'").run();
+  await processDeliveries(db, config, { now: () => at, fetchImpl });
+  assert.equal(requests, 1);
+  assert.equal(state("selected").state, "provider_accepted");
+  assert.equal(status("SMselected", "delivered", recipient).matched, true);
+  assert.throws(() => status("SMselected", "read", ownerA), /Zustelladresse stimmt nicht/);
+});
+
+test("uncertain-send reconciliation uses the claimed recipient after recipient settings change", async (t) => {
+  const { db, enqueue, state, optIn, status } = setup(t);
+  optIn();
+  enqueue("uncertain-recipient");
+  await processDeliveries(db, config, {
+    now: () => at,
+    fetchImpl: async () => { throw Error("fixture provider timeout"); },
+  });
+  assert.equal(state("uncertain-recipient").state, "uncertain");
+  db.prepare("DELETE FROM whatsapp_links WHERE tenant_id='a'").run();
+  const recipient = "whatsapp:+4915333333333";
+  db.prepare("INSERT INTO whatsapp_recipients VALUES('a',?,0)").run(recipient.slice(9));
+  status("SMwrongRecipient", "delivered", recipient);
+  assert.throws(() => resolveUncertain(db, "a", "uncertain-recipient", { providerMessageId: "SMwrongRecipient" }, at), /richtigen Inhaber/);
+  status("SMoriginalRecipient", "delivered", ownerA);
+  assert.equal(resolveUncertain(db, "a", "uncertain-recipient", { providerMessageId: "SMoriginalRecipient" }, at).state, "delivered");
+});
+
+test("delivery initialization migrates existing attempts without changing legacy jobs", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`CREATE TABLE delivery_attempts (
+    outbox_id TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at INTEGER NOT NULL DEFAULT 0, lease_token TEXT, lease_until INTEGER,
+    provider_message_id TEXT UNIQUE, provider_status TEXT, last_error_code TEXT,
+    updated_at INTEGER NOT NULL
+  ); INSERT INTO delivery_attempts(outbox_id,provider_message_id,updated_at) VALUES('legacy','SMlegacy',1);`);
+  initializeDelivery(db);
+  initializeDelivery(db);
+  const attempt = db.prepare("SELECT * FROM delivery_attempts WHERE outbox_id='legacy'").get();
+  assert.equal(attempt.provider_message_id, "SMlegacy");
+  assert.equal(attempt.recipient_address, null);
 });

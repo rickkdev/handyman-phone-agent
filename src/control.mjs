@@ -114,8 +114,8 @@ export function provisionBusiness(db, config, actor, input) {
   transaction(db, () => {
     if (
       db
-        .prepare("SELECT id FROM businesses WHERE owner_phone=?")
-        .get(ownerPhone)
+        .prepare("SELECT id FROM businesses WHERE owner_phone=? UNION SELECT tenant_id FROM whatsapp_recipients WHERE phone=?")
+        .get(ownerPhone, ownerPhone)
     )
       fail(409, "Diese Inhabernummer hat bereits ein Konto.");
     if (

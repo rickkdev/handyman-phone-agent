@@ -66,6 +66,10 @@ export function openDatabase(path) {
     CREATE TABLE IF NOT EXISTS whatsapp_links (
       sender TEXT PRIMARY KEY, tenant_id TEXT NOT NULL UNIQUE REFERENCES businesses(id), linked_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS whatsapp_recipients (
+      tenant_id TEXT PRIMARY KEY REFERENCES businesses(id), phone TEXT NOT NULL UNIQUE,
+      verified INTEGER NOT NULL DEFAULT 0 CHECK(verified IN (0,1))
+    );
     CREATE TABLE IF NOT EXISTS link_codes (
       code_hash TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES businesses(id),
       expires_at INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0

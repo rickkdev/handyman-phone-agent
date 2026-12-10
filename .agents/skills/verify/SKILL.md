@@ -21,7 +21,7 @@ If the doctor fails, inspect `.audit/ui-verification/result.json` and `failure.p
 
 ## Drive
 
-Run `node scripts/verify-ui.mjs`. It exercises all 13 named steps. The feature map is in [features/README.md](features/README.md).
+Run `node scripts/verify-ui.mjs`. It exercises all 14 named steps. The feature map is in [features/README.md](features/README.md).
 
 Mutations use browser controls. Read-only authenticated HTTP requests verify saved business state and cross-tenant denials. Profile setup uses the visible sample-data button, saves edited facts, and explicitly approves the saved version. Calls and WhatsApp commands use the application's clearly labelled simulators. Number assignment is a local mapping to a fictional provider ID.
 
@@ -34,9 +34,10 @@ The passing run writes these artifacts outside Git:
 - `.audit/ui-verification/result.json` records expected step names, actual steps, each exit code, result, cleanup, and unexpected browser network attempts.
 - `.audit/ui-verification/operator.png` shows the two-business operator dashboard.
 - `.audit/ui-verification/operator-mobile.png` shows the operator dashboard at 390 pixels.
+- `.audit/ui-verification/owner-whatsapp-setup.png` shows the saved recipient and connection requirements.
 - `.audit/ui-verification/owner-whatsapp-simulator.png` shows the isolated owner command simulator.
 
-Read `result.json` after cleanup. Require `passed: true`, `completedSteps: 13`, `expectedCount: 13`, `cleanedUp: true`, and no unexpected external browser requests. Inspect the screenshots for usability. A matching screenshot or passing local test does not prove a real phone call, WhatsApp delivery, hosted HTTPS deployment, or carrier forwarding.
+Read `result.json` after cleanup. Require `passed: true`, `completedSteps: 14`, `expectedCount: 14`, `cleanedUp: true`, and no unexpected external browser requests. Inspect the screenshots for usability. A matching screenshot or passing local test does not prove a real phone call, WhatsApp delivery, hosted HTTPS deployment, or carrier forwarding.
 
 The driver disables voice webhooks, WhatsApp webhooks, delivery, and scheduled backups. It clears provider credentials for its process and points credential loading at a nonexistent file inside the temporary directory. Each browser context blocks requests outside the isolated localhost origin. Provider-side fixture tests remain in `npm run verify`.
 

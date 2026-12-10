@@ -41,8 +41,8 @@ export function register(db, input) {
   return transaction(db, () => {
     if (
       db
-        .prepare("SELECT id FROM businesses WHERE owner_phone=?")
-        .get(ownerPhone)
+        .prepare("SELECT id FROM businesses WHERE owner_phone=? UNION SELECT tenant_id FROM whatsapp_recipients WHERE phone=?")
+        .get(ownerPhone, ownerPhone)
     )
       fail(409, "Für diese Nummer besteht bereits ein Konto. Bitte anmelden.");
     if (ownerEmail && db.prepare("SELECT id FROM businesses WHERE owner_email=?").get(ownerEmail))

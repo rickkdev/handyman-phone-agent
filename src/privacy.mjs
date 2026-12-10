@@ -1,9 +1,11 @@
 import { transaction } from "./db.mjs";
 import { getProfile, callbacksFor } from "./domain.mjs";
+import { whatsappRecipient } from "./delivery.mjs";
 
 export function exportBusiness(db, tenantId) {
   return {
     exportedAt: new Date().toISOString(),
+    whatsappRecipient: whatsappRecipient(db, tenantId),
     profile: getProfile(db, tenantId),
     calls: db
       .prepare(

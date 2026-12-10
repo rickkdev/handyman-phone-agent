@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server.mjs";
 import { zonedInstant } from "../src/domain.mjs";
+import { processDeliveries } from "../src/delivery.mjs";
 
 const profile = {
   name: "Meisterbetrieb Nord",
@@ -1042,4 +1043,119 @@ test("simulated messages cannot be invoked without dashboard authentication and 
   assert.equal(state.integration.voice, "not_connected");
   assert.equal(state.integration.externalCalendar, "not_connected");
   assert.equal(state.forwarding.receptionistNumber, null);
+});
+
+test("WhatsApp recipient setup is tenant-scoped and changing it revokes old access without changing account identity", async (t) => {
+  const { app, owner, whatsapp, unauth } = await setup(t);
+  const a = await owner();
+  const b = await owner("+4915222222222", "South");
+  assert.equal((await unauth("/api/whatsapp/recipient", "POST", { phone: "+4915333333333" })).status, 401);
+  assert.equal((await a.request("/api/whatsapp/recipient", "POST", { phone: "invalid" })).status, 400);
+  assert.equal((await a.request("/api/whatsapp/recipient", "POST", { phone: b.number })).status, 409);
+  const code = (await a.request("/api/whatsapp/link", "POST", {})).data.code;
+  assert.equal((await whatsapp({ From: `whatsapp:${a.number}`, MessageSid: "SM-original-link", Body: `Verbinden ${code}` })).status, 200);
+  assert.equal((await whatsapp({ From: `whatsapp:${a.number}`, MessageSid: "SM-original-optin", Body: "Benachrichtigungen erlauben" })).status, 200);
+  const oldCode = (await a.request("/api/whatsapp/link", "POST", {})).data.code;
+  app.db.prepare("INSERT INTO voice_consents VALUES(?,1,?)").run(a.id, new Date().toISOString());
+  const recipient = "+4915333333333";
+  const changed = await a.request("/api/whatsapp/recipient", "POST", { phone: recipient });
+  assert.equal(changed.status, 200);
+  assert.equal(changed.data.changed, true);
+  const state = (await a.request("/api/state")).data;
+  assert.equal(state.business.phone, a.number);
+  assert.equal(state.business.phoneVerified, true);
+  assert.equal(state.whatsapp.recipient, recipient);
+  assert.equal(state.whatsapp.linked, false);
+  assert.equal(state.whatsapp.optedIn, false);
+  assert.equal(state.whatsapp.windowOpen, false);
+  assert.equal(state.voiceConsent, false);
+  assert.equal(state.whatsapp.senderNumber, "+15005550006");
+  assert.equal(state.whatsapp.webhookEnabled, true);
+  assert.equal(state.whatsapp.deliveryEnabled, false);
+  assert.equal(state.whatsapp.templateConfigured, false);
+  assert.ok(state.outbox.every((item) => item.state === "suppressed"));
+  assert.equal((await b.request("/api/state")).data.whatsapp.recipient, b.number);
+  assert.equal((await b.request("/api/whatsapp/recipient", "POST", { phone: recipient })).status, 409);
+  assert.equal((await b.request(`/api/operator/businesses/${a.id}/whatsapp/recipient`, "POST", { phone: "+4915444444444" })).status, 403);
+  assert.equal((await whatsapp({ From: `whatsapp:${a.number}`, MessageSid: "SM-old-sender", Body: "Profil" })).status, 403);
+  assert.equal((await whatsapp({ From: `whatsapp:${recipient}`, MessageSid: "SM-old-code", Body: `Verbinden ${oldCode}` })).status, 403);
+  const link = (await a.request("/api/whatsapp/link", "POST", {})).data;
+  assert.equal(link.recipient, recipient);
+  assert.equal(link.senderNumber, "+15005550006");
+  assert.equal((await whatsapp({ From: `whatsapp:${a.number}`, MessageSid: "SM-wrong-new-code", Body: `Verbinden ${link.code}` })).status, 403);
+  assert.equal((await whatsapp({ From: `whatsapp:${recipient}`, MessageSid: "SM-new-code", Body: `Verbinden ${link.code}` })).status, 200);
+  assert.equal((await a.request("/api/state")).data.whatsapp.linked, true);
+  assert.equal((await a.request("/api/whatsapp/recipient", "POST", { phone: recipient })).data.changed, false);
+  assert.equal((await a.request("/api/state")).data.whatsapp.linked, true);
+  assert.equal((await a.request("/api/export")).data.whatsappRecipient.phone, recipient);
+  assert.equal((await unauth("/api/auth/register", "POST", {
+    businessName: "Collision", phone: recipient, email: "collision@example.invalid", password: "a-strong-local-password",
+  })).status, 409);
+});
+
+test("linking a separately configured WhatsApp recipient does not verify the account phone", async (t) => {
+  const { owner, whatsapp } = await setup(t);
+  const a = await owner();
+  const recipient = "+4915333333333";
+  await a.request("/api/whatsapp/recipient", "POST", { phone: recipient });
+  const { code } = (await a.request("/api/whatsapp/link", "POST", {})).data;
+  assert.equal((await whatsapp({ From: `whatsapp:${recipient}`, MessageSid: "SM-separate-recipient", Body: `Verbinden ${code}` })).status, 200);
+  const state = (await a.request("/api/state")).data;
+  assert.equal(state.whatsapp.linked, true);
+  assert.equal(state.business.phoneVerified, false);
+});
+
+test("accepted WhatsApp jobs retain their original recipient for signed status callbacks after a number change", async (t) => {
+  const accountSid = `AC${"a".repeat(32)}`;
+  const { app, origin, owner, whatsapp } = await setup(t, {
+    credentials: { TWILIO_ACCOUNT_SID: accountSid, TWILIO_AUTH_TOKEN: "test-twilio-token" },
+  });
+  const a = await owner();
+  const { code } = (await a.request("/api/whatsapp/link", "POST", {})).data;
+  assert.equal((await whatsapp({
+    From: `whatsapp:${a.number}`, MessageSid: "SM-original-recipient-link", Body: `Verbinden ${code}`,
+  })).status, 200);
+  const result = await processDeliveries(app.db, {
+    deliveryEnabled: true,
+    whatsappSenderNumber: "+15005550006",
+    publicOrigin: "https://new-service.example.test",
+    credentials: { TWILIO_ACCOUNT_SID: accountSid, TWILIO_AUTH_TOKEN: "test-twilio-token" },
+  }, {
+    fetchImpl: async (_, options) => {
+      assert.equal(options.body.get("To"), `whatsapp:${a.number}`);
+      return Response.json({ sid: "SMoriginalRecipient", status: "accepted" }, { status: 201 });
+    },
+  });
+  assert.equal(result.accepted, 1);
+  const attempt = app.db.prepare("SELECT * FROM delivery_attempts WHERE provider_message_id=?").get("SMoriginalRecipient");
+  assert.equal(attempt.recipient_address, `whatsapp:${a.number}`);
+  app.db.prepare(`INSERT INTO outbox SELECT 'legacy-accepted',tenant_id,kind,payload,state,detail,created_at
+    FROM outbox WHERE id=?`).run(attempt.outbox_id);
+  app.db.prepare(`INSERT INTO delivery_attempts(outbox_id,provider_message_id,updated_at)
+    VALUES('legacy-accepted','SMlegacyRecipient',?)`).run(Date.now());
+  const nextRecipient = "+4915333333333";
+  assert.equal((await a.request("/api/whatsapp/recipient", "POST", { phone: nextRecipient })).status, 200);
+  const callback = async (recipient, status, messageId = "SMoriginalRecipient") => {
+    const params = {
+      AccountSid: accountSid, From: "whatsapp:+15005550006", To: `whatsapp:${recipient}`,
+      MessageSid: messageId, MessageStatus: status,
+    };
+    return fetch(origin + "/webhooks/whatsapp/status", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Twilio-Signature": twilioSignature("https://new-service.example.test/webhooks/whatsapp/status", params),
+      },
+      body: new URLSearchParams(params),
+    });
+  };
+  assert.equal(app.db.prepare("SELECT recipient_address FROM delivery_attempts WHERE outbox_id='legacy-accepted'").get().recipient_address, `whatsapp:${a.number}`);
+  assert.equal((await callback(nextRecipient, "delivered", "SMlegacyRecipient")).status, 403);
+  assert.equal((await callback(a.number, "delivered", "SMlegacyRecipient")).status, 200);
+  assert.equal(app.db.prepare("SELECT state FROM outbox WHERE id='legacy-accepted'").get().state, "delivered");
+  assert.equal((await callback(nextRecipient, "delivered")).status, 403);
+  assert.equal((await callback(a.number, "delivered")).status, 200);
+  assert.equal(app.db.prepare("SELECT state FROM outbox WHERE id=?").get(attempt.outbox_id).state, "delivered");
+  assert.equal((await callback(a.number, "read")).status, 200);
+  assert.equal(app.db.prepare("SELECT state FROM outbox WHERE id=?").get(attempt.outbox_id).state, "read");
 });

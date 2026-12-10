@@ -57,6 +57,7 @@ const expected = [
   "forwarding record",
   "owner invitation",
   "tenant isolation",
+  "demo access and WhatsApp recipient",
   "saved callback",
   "WhatsApp draft approval",
   "suspension",
@@ -354,6 +355,34 @@ try {
     );
     assert.equal(forbidden.status(), 403);
   });
+  await step("demo access and WhatsApp recipient", async () => {
+    for (const destination of ["overview", "calls", "calendar", "profile", "whatsapp", "forwarding", "settings"]) {
+      await ownerOne.goto(`${origin}/#${destination}`);
+      await ownerOne.locator(".topbar [data-reception]").waitFor();
+      assert.equal(await ownerOne.locator(".topbar [data-reception]").innerText(), "Demo-Anruf");
+    }
+    await ownerOne.goto(`${origin}/#whatsapp`);
+    assert.equal(await ownerOne.locator('#whatsapp-recipient-form [name="phone"]').inputValue(), "+4915110000001");
+    await ownerOne.locator('#whatsapp-recipient-form [name="phone"]').fill("+4915110000088");
+    await responseAfter(ownerOne, "/api/whatsapp/recipient", () => ownerOne.locator('#whatsapp-recipient-form button[type="submit"]').click());
+    await ownerOne.locator("#whatsapp-recipient-status").filter({ hasText: "Empfängernummer gespeichert" }).waitFor();
+    await ownerOne.reload();
+    assert.equal(await ownerOne.locator('#whatsapp-recipient-form [name="phone"]').inputValue(), "+4915110000088");
+    const saved = await stateFor(ownerOne);
+    assert.equal(saved.whatsapp.recipient, "+4915110000088");
+    assert.equal(saved.business.phone, "+4915110000001");
+    assert.equal(saved.whatsapp.linked, false);
+    assert.equal(saved.whatsapp.deliveryEnabled, false);
+    assert.equal((await stateFor(ownerTwo)).whatsapp.recipient, "+4915110000002");
+    await responseAfter(ownerOne, "/api/whatsapp/link", () => ownerOne.locator("#link-whatsapp").click());
+    await ownerOne.locator("#link-result .copy-code").waitFor();
+    assert.match(await ownerOne.locator("#link-result").innerText(), /Verbinden [a-f0-9]{32}/);
+    await ownerOne.screenshot({ path: join(evidence, "owner-whatsapp-setup.png"), fullPage: true });
+    await ownerOne.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await ownerOne.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await ownerOne.setViewportSize({ width: 1280, height: 900 });
+    await ownerOne.goto(`${origin}/#overview`);
+  });
   await step("saved callback", async () => {
     await ownerOne.locator("[data-reception]").first().click();
     await ownerOne
@@ -374,6 +403,8 @@ try {
     await responseAfter(ownerOne, "/api/demo/reception", () =>
       ownerOne.locator('#reception-form button[type="submit"]').click(),
     );
+    assert.match(await ownerOne.locator("#reception-result").innerText(), /Gespeicherte Zusammenfassung/);
+    assert.match(await ownerOne.locator("#reception-result").innerText(), /Diese Demo versendet nichts/);
     await ownerOne.locator("#finish-reception").click();
     const saved = await stateFor(ownerOne);
     assert.equal(saved.calls.length, 1);

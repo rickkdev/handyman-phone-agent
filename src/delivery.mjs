@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { fail } from "./domain.mjs";
+import { fail, phone } from "./domain.mjs";
 
 const serviceWindow = 24 * 60 * 60 * 1000;
 const providerStatuses = new Set([
@@ -39,6 +39,7 @@ export function initializeDelivery(db) {
       attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER NOT NULL DEFAULT 0,
       lease_token TEXT, lease_until INTEGER,
       provider_message_id TEXT UNIQUE, provider_status TEXT, last_error_code TEXT,
+      recipient_address TEXT,
       updated_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS delivery_receipts (
@@ -48,6 +49,8 @@ export function initializeDelivery(db) {
     );
     CREATE INDEX IF NOT EXISTS delivery_attempt_due ON delivery_attempts(next_attempt_at);
   `);
+  if (!db.prepare("PRAGMA table_info(delivery_attempts)").all().some((column) => column.name === "recipient_address"))
+    db.exec("ALTER TABLE delivery_attempts ADD COLUMN recipient_address TEXT");
 }
 
 export function recordInbound(db, tenantId, at = Date.now()) {
@@ -78,6 +81,40 @@ export function deliveryPreferences(db, tenantId, at = Date.now()) {
 export function preferencesFor(db, tenantId, at = Date.now()) {
   const preference = deliveryPreferences(db, tenantId, at);
   return { ...preference, optedIn: preference.allowed };
+}
+
+export function whatsappRecipient(db, tenantId) {
+  return db.prepare(`SELECT COALESCE(r.phone,b.owner_phone) AS phone,
+    CASE WHEN r.phone IS NULL THEN b.phone_verified ELSE r.verified END AS verified
+    FROM businesses b LEFT JOIN whatsapp_recipients r ON r.tenant_id=b.id WHERE b.id=?`).get(tenantId);
+}
+
+export function changeWhatsappRecipient(db, tenantId, value) {
+  const recipient = phone(value);
+  const current = whatsappRecipient(db, tenantId);
+  if (recipient === current.phone) return { phone: recipient, changed: false };
+  const duplicate = db.prepare(`SELECT b.id FROM businesses b
+    LEFT JOIN whatsapp_recipients r ON r.tenant_id=b.id
+    WHERE b.id<>? AND (b.owner_phone=? OR r.phone=?)`).get(tenantId, recipient, recipient);
+  if (duplicate) fail(409, "Diese WhatsApp-Nummer ist bereits einem anderen Konto zugeordnet.");
+  if (db.prepare("SELECT id FROM outbox WHERE tenant_id=? AND kind IN ('summary','whatsapp_reply') AND state='sending'").get(tenantId))
+    fail(409, "Eine WhatsApp-Übergabe läuft. Bitte nach deren Abschluss die Nummer ändern.");
+  const link = db.prepare("SELECT sender FROM whatsapp_links WHERE tenant_id=?").get(tenantId);
+  if (current.verified === 1 && link?.sender === `whatsapp:${current.phone}`)
+    db.prepare(`UPDATE delivery_attempts SET recipient_address=? WHERE recipient_address IS NULL
+      AND (attempts>0 OR provider_message_id IS NOT NULL)
+      AND outbox_id IN (SELECT id FROM outbox WHERE tenant_id=?)`).run(link.sender, tenantId);
+  db.prepare(`INSERT INTO whatsapp_recipients VALUES(?,?,0)
+    ON CONFLICT(tenant_id) DO UPDATE SET phone=excluded.phone,verified=0`).run(tenantId, recipient);
+  db.prepare("DELETE FROM whatsapp_links WHERE tenant_id=?").run(tenantId);
+  db.prepare("DELETE FROM link_codes WHERE tenant_id=?").run(tenantId);
+  db.prepare("DELETE FROM delivery_preferences WHERE tenant_id=?").run(tenantId);
+  db.prepare("DELETE FROM voice_consents WHERE tenant_id=?").run(tenantId);
+  db.prepare("DELETE FROM pending_commands WHERE tenant_id=?").run(tenantId);
+  db.prepare(`UPDATE outbox SET state='suppressed',detail=? WHERE tenant_id=?
+    AND kind IN ('summary','whatsapp_reply') AND state IN ('blocked','ready','retry','failed','undelivered')`)
+    .run("Empfängernummer geändert. Alter Auftrag wird nicht erneut versendet.", tenantId);
+  return { phone: recipient, changed: true };
 }
 
 export function handleConsent(db, tenantId, text, at = Date.now()) {
@@ -131,14 +168,15 @@ function advances(current, next) {
 }
 
 function receiptMatches(db, item, receipt) {
+  const attempt = db.prepare("SELECT recipient_address FROM delivery_attempts WHERE outbox_id=?").get(item.id);
+  if (attempt?.recipient_address) return receipt.to_address === attempt.recipient_address;
+  const recipient = whatsappRecipient(db, item.tenant_id);
   const link = db
     .prepare(
-      `SELECT l.sender FROM whatsapp_links l
-    JOIN businesses b ON b.id=l.tenant_id
-    WHERE l.tenant_id=? AND b.phone_verified=1 AND l.sender='whatsapp:'||b.owner_phone`,
+      "SELECT sender FROM whatsapp_links WHERE tenant_id=?",
     )
     .get(item.tenant_id);
-  return !!link && receipt.to_address === link.sender;
+  return recipient?.verified === 1 && link?.sender === `whatsapp:${recipient.phone}` && receipt.to_address === link.sender;
 }
 
 function applyReceipt(db, item, receipt, at) {
@@ -172,6 +210,9 @@ export function deliveryStatus(db, params, at = Date.now()) {
     !channelAddressPattern.test(params.To || "")
   )
     fail(400, "Ungültige WhatsApp-Zustelladressen.");
+  const attempt = db.prepare("SELECT recipient_address FROM delivery_attempts WHERE provider_message_id=?").get(messageId);
+  if (attempt?.recipient_address && attempt.recipient_address !== params.To)
+    fail(403, "Die Zustelladresse stimmt nicht mit dem ursprünglichen Auftrag überein.");
   const previous = db
     .prepare("SELECT * FROM delivery_receipts WHERE provider_message_id=?")
     .get(messageId);
@@ -224,16 +265,16 @@ function updateWaiting(db, id, state, detail, at = Date.now()) {
 }
 
 function outgoingMessage(db, config, item, at) {
+  const recipient = whatsappRecipient(db, item.tenant_id);
   const link = db
     .prepare(
-      `SELECT l.sender,b.phone_verified,b.owner_phone FROM whatsapp_links l
-    JOIN businesses b ON b.id=l.tenant_id WHERE l.tenant_id=?`,
+      "SELECT sender FROM whatsapp_links WHERE tenant_id=?",
     )
     .get(item.tenant_id);
   if (
     !link ||
-    link.phone_verified !== 1 ||
-    link.sender !== `whatsapp:${link.owner_phone}`
+    recipient?.verified !== 1 ||
+    link.sender !== `whatsapp:${recipient.phone}`
   )
     return { blocked: "Verifizierte WhatsApp-Inhaberverknüpfung fehlt." };
   const preference = deliveryPreferences(db, item.tenant_id, at);
@@ -383,7 +424,7 @@ function splitReply(db, item, payload, at) {
   }
 }
 
-function claim(db, item, at, leaseMs) {
+function claim(db, item, at, leaseMs, recipientAddress) {
   db.exec("BEGIN IMMEDIATE");
   try {
     const changed = db
@@ -401,10 +442,11 @@ function claim(db, item, at, leaseMs) {
     }
     const token = randomUUID();
     db.prepare(
-      `INSERT INTO delivery_attempts(outbox_id,attempts,lease_token,lease_until,updated_at)
-      VALUES(?,1,?,?,?) ON CONFLICT(outbox_id) DO UPDATE SET attempts=attempts+1,
-      lease_token=excluded.lease_token,lease_until=excluded.lease_until,updated_at=excluded.updated_at`,
-    ).run(item.id, token, at + leaseMs, at);
+      `INSERT INTO delivery_attempts(outbox_id,attempts,lease_token,lease_until,recipient_address,updated_at)
+      VALUES(?,1,?,?,?,?) ON CONFLICT(outbox_id) DO UPDATE SET attempts=attempts+1,
+      lease_token=excluded.lease_token,lease_until=excluded.lease_until,
+      recipient_address=excluded.recipient_address,updated_at=excluded.updated_at`,
+    ).run(item.id, token, at + leaseMs, recipientAddress, at);
     const attempt = db
       .prepare("SELECT * FROM delivery_attempts WHERE outbox_id=?")
       .get(item.id);
@@ -576,7 +618,7 @@ export async function processDeliveries(
       stats[outgoing.failed ? "failed" : "blocked"]++;
       continue;
     }
-    const attempt = claim(db, item, now(), 60000);
+    const attempt = claim(db, item, now(), 60000, outgoing.fields.To);
     if (!attempt) continue;
     stats.attempted++;
     try {

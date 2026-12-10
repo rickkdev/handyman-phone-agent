@@ -22,7 +22,7 @@ import {
   addMessage,
 } from "./domain.mjs";
 import { buildAssistant } from "./assistant.mjs";
-import { recordInbound, handleConsent } from "./delivery.mjs";
+import { recordInbound, handleConsent, whatsappRecipient } from "./delivery.mjs";
 
 export function validTwilioSignature(url, params, signature, authToken) {
   if (!authToken || typeof signature !== "string") return false;
@@ -34,7 +34,7 @@ export function validTwilioSignature(url, params, signature, authToken) {
     right = Buffer.from(signature);
   return left.length === right.length && timingSafeEqual(left, right);
 }
-export function newLink(db, tenantId) {
+export function newLink(db, tenantId, config = {}) {
   const code = randomBytes(16).toString("hex");
   db.prepare("DELETE FROM link_codes WHERE tenant_id=? OR expires_at<?").run(
     tenantId,
@@ -47,9 +47,11 @@ export function newLink(db, tenantId) {
   );
   return {
     code,
+    recipient: whatsappRecipient(db, tenantId).phone,
+    senderNumber: config.whatsappSenderNumber || null,
     expiresAt: new Date(Date.now() + 10 * 60000).toISOString(),
     notice:
-      "Dieser einmalige Code verknüpft nur die im Konto hinterlegte Inhabernummer. An den eingerichteten WhatsApp-Absender senden: Verbinden CODE. Danach Benachrichtigungen erlauben senden, um Zusammenfassungen zu erhalten.",
+      "Dieser einmalige Code verknüpft nur die gespeicherte WhatsApp-Empfängernummer. An den eingerichteten WhatsApp-Absender senden: Verbinden CODE. Danach Benachrichtigungen erlauben senden, um Anrufhinweise zu erhalten.",
   };
 }
 export function handleWhatsApp(db, config, params, audioResult = null) {
@@ -79,13 +81,14 @@ export function handleWhatsApp(db, config, params, audioResult = null) {
         );
       const pending = db
         .prepare(
-          "SELECT c.*,b.owner_phone FROM link_codes c JOIN businesses b ON b.id=c.tenant_id WHERE c.code_hash=? AND c.used=0 AND c.expires_at>?",
+          "SELECT * FROM link_codes WHERE code_hash=? AND used=0 AND expires_at>?",
         )
         .get(hash(code.toLowerCase()), Date.now());
-      if (!pending || sender !== `whatsapp:${pending.owner_phone}`)
+      const recipient = pending && whatsappRecipient(db, pending.tenant_id);
+      if (!pending || sender !== `whatsapp:${recipient.phone}`)
         fail(
           403,
-          "Die Verknüpfung ist ungültig oder gehört zu einer anderen Inhabernummer.",
+          "Die Verknüpfung ist ungültig oder gehört zu einer anderen Empfängernummer.",
         );
       db.prepare("INSERT INTO whatsapp_links VALUES(?,?,?)").run(
         sender,
@@ -95,13 +98,13 @@ export function handleWhatsApp(db, config, params, audioResult = null) {
       db.prepare("UPDATE link_codes SET used=1 WHERE code_hash=?").run(
         hash(code.toLowerCase()),
       );
-      db.prepare("UPDATE businesses SET phone_verified=1 WHERE id=?").run(
-        pending.tenant_id,
-      );
+      db.prepare("UPDATE whatsapp_recipients SET verified=1 WHERE tenant_id=?").run(pending.tenant_id);
+      db.prepare("UPDATE businesses SET phone_verified=1 WHERE id=? AND owner_phone=?")
+        .run(pending.tenant_id, recipient.phone);
       link = { tenant_id: pending.tenant_id };
       recordInbound(db, link.tenant_id);
       queueDelivery(db, link.tenant_id, "whatsapp_reply", {
-        text: "Ihre Inhabernummer ist sicher verknüpft. Senden Sie Profil für die Einrichtung. Mit Benachrichtigungen erlauben stimmen Sie Hinweisen zu neuen Anrufen zu. STOP beendet diese Hinweise.",
+        text: "Ihre WhatsApp-Empfängernummer ist sicher verknüpft. Senden Sie Profil für die Einrichtung. Mit Benachrichtigungen erlauben stimmen Sie Hinweisen zu neuen Anrufen zu. STOP beendet diese Hinweise.",
         sender,
       });
     } else {

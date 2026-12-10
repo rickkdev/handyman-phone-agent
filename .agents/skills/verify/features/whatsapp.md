@@ -2,15 +2,15 @@
 
 ## Sub-features
 
-Owner command simulation, draft editing and approval, official sender linking instructions, opt-in and STOP guidance, and saved delivery failures.
+Owner command simulation, draft editing and approval, recipient setup, official sender linking instructions, opt-in and STOP guidance, and saved delivery failures.
 
 ## How to get to it (user POV)
 
-Open WhatsApp in the business dashboard. The web input is explicitly a simulator. For the real channel, use a linking code only with the official sender confirmed by the operator. Send `Benachrichtigungen erlauben` to allow summaries and `STOP` to revoke delivery. Inspect saved statuses without treating provider acceptance as delivery.
+Open WhatsApp in the business dashboard. Save the recipient number in the first card. A change requires new sender verification and consent. The web input is explicitly a simulator. For the real channel, use a linking code only with the official sender confirmed by the operator. Send `Benachrichtigungen erlauben` to allow summaries and `STOP` to revoke delivery. Inspect saved statuses without treating provider acceptance as delivery.
 
 ## Driving it with Playwright
 
-The driver sends a profile edit and `Freigeben VERSION` through `#whatsapp-form`, then verifies the draft and approved states and the other owner's unchanged records. It captures the actual simulator screen. Operator cards show blocked, failed, uncertain, and retrying jobs; an uncertain job has no blind resend button.
+The driver checks the global demo button on every customer page, saves a separate WhatsApp recipient, reloads it, and checks tenant isolation and local-only summary preview. It sends a profile edit and `Freigeben VERSION` through `#whatsapp-form`, then verifies the draft and approved states and the other owner's unchanged records. It captures the actual simulator screen. Operator cards show blocked, failed, uncertain, and retrying jobs; an uncertain job has no blind resend button.
 
 ## Gotchas
 

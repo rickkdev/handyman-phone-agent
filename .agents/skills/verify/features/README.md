@@ -6,6 +6,6 @@ The primary user interface is the browser dashboard. Telephone and WhatsApp webh
 - [Business lifecycle](lifecycle.md) covers creation, verification, number mapping, activation, suspension, usage visibility, and forwarding records.
 - [Business knowledge](knowledge.md) covers drafting, saving, approval, and simulator-only owner changes.
 - [Callbacks](callbacks.md) covers saved reception summaries, provisional callback requests, and confirmation.
-- [WhatsApp](whatsapp.md) covers simulator commands and real-channel linking guidance and delivery visibility.
+- [WhatsApp](whatsapp.md) covers recipient setup, demo access, simulator commands, real-channel linking guidance, and delivery visibility.
 
-The complete browser command is `node scripts/verify-ui.mjs`. All 13 expected steps must run. A feature page describes both automated coverage and the provider-dependent gaps.
+The complete browser command is `node scripts/verify-ui.mjs`. All 14 expected steps must run. A feature page describes both automated coverage and the provider-dependent gaps.

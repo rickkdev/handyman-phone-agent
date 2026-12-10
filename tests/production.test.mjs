@@ -772,3 +772,20 @@ test("existing operators gain email login without changing their account or pass
   assert.equal(result.data.user.id, operator.user.id);
   assert.equal(result.data.user.role, "operator");
 });
+
+test("operator can configure a customer's WhatsApp recipient and cannot provision a conflicting account", async (t) => {
+  const { app, admin, provision } = await setup(t);
+  const a = await provision();
+  const recipient = "+4915333333333";
+  const route = `/api/operator/businesses/${a.business.id}/whatsapp/recipient`;
+  assert.equal((await admin(route, "POST", { phone: recipient })).status, 200);
+  assert.equal((await admin(`/api/operator/businesses/${a.business.id}/state`)).data.whatsapp.recipient, recipient);
+  assert.equal((await admin("/api/operator/businesses", "POST", {
+    businessName: "Conflicting owner", phone: recipient, email: "collision@example.invalid",
+  })).status, 409);
+  app.db.prepare("INSERT INTO outbox VALUES(?,?,?,?,?,?,?)").run(
+    "in-flight", a.business.id, "summary", "{}", "sending", "Provider request in flight", new Date().toISOString(),
+  );
+  assert.equal((await admin(route, "POST", { phone: "+4915444444444" })).status, 409);
+  assert.equal((await admin(`/api/operator/businesses/${a.business.id}/state`)).data.whatsapp.recipient, recipient);
+});

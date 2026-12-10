@@ -1,10 +1,10 @@
 # Current launch decisions
 
-Updated 7 December 2026. This supersedes the earlier unapproved trial, price, usage-allowance, and billing proposals.
+Updated 10 December 2026. This supersedes the earlier unapproved trial, price, usage-allowance, and billing proposals.
 
 ## Operator decisions
 
-- Build the code first. Supply business identity and production account details later.
+- Build the code first. The provider is LunikLabs GmbH, Neuer Wall 10, 20354 Hamburg. Production account details still need confirmation.
 - Contracts and payments remain outside the application. Do not add Stripe, invoice management, payment gates, trials, or automatic overage charges.
 - Accept forwarded calls without a monthly application quota. Show usage and provider-reported costs so the operator can monitor exposure.
 - Keep operational limits on individual call duration and simultaneous calls. These do not guarantee account spending limits.
@@ -12,7 +12,7 @@ Updated 7 December 2026. This supersedes the earlier unapproved trial, price, us
 
 ## Hosting recommendation
 
-Keep the existing single-process Node application and SQLite on persistent storage for the first two businesses. Production configuration and an optional Docker artifact are prepared. No new hosting or domain has been purchased.
+Keep the existing single-process Node application and SQLite on persistent storage for the first two businesses. Production configuration and an optional Docker artifact are prepared. The public landingpage will use Vercel and `https://buerohelfer.ai`; see [landing launch instructions](landing-launch.md). This static build does not host the customer application, and no deployment is authorized by the implementation request.
 
 Supabase Free currently includes a 500 MB database and pauses projects after a week of inactivity. It is suitable for development but adds a PostgreSQL migration to this SQLite application and does not replace its Node server unchanged. Capacity alone does not establish an always-available telephone webhook. Do not migrate merely to add a free database.
 
@@ -33,7 +33,7 @@ These are vendor tariffs and observed account facts, not a quotation to a custom
 
 ## What remains before external execution
 
-Code and local verification can proceed without another account or paid request. The operator will later choose a host, supply credentials through secure entry, and approve a concrete deployment.
+Code and local verification can proceed without another account or paid request. The operator will later choose a host for the customer application, supply credentials through secure entry, and approve a concrete deployment.
 
 Before enabling telephone or WhatsApp traffic, identify dedicated project resources, funded accounts, sender eligibility, approved templates, controlled participants, and permitted real-test spending. A new credit card does not itself configure these resources.
 

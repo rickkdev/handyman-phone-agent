@@ -403,6 +403,7 @@ try {
     await responseAfter(ownerOne, "/api/demo/reception", () =>
       ownerOne.locator('#reception-form button[type="submit"]').click(),
     );
+    await ownerOne.locator("#finish-reception").waitFor();
     assert.match(await ownerOne.locator("#reception-result").innerText(), /Gespeicherte Zusammenfassung/);
     assert.match(await ownerOne.locator("#reception-result").innerText(), /Diese Demo versendet nichts/);
     await ownerOne.locator("#finish-reception").click();

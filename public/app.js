@@ -1,3 +1,6 @@
+import { icon, brand, demoBookingUrl } from "/ui.js";
+import { landingPage, legalLinks } from "/landing.js";
+
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (v) =>
   String(v ?? "").replace(
@@ -7,36 +10,6 @@ const esc = (v) =>
         c
       ],
   );
-const paths = {
-  home: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
-  phone:
-    '<path d="M7 3H4a1 1 0 0 0-1 1c0 9.4 7.6 17 17 17a1 1 0 0 0 1-1v-3l-5-2-2 2a14 14 0 0 1-7-7l2-2-2-5Z"/>',
-  calendar:
-    '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18m-13 4h2m4 0h2m-8 3h2"/>',
-  book: '<path d="M12 5C8 2 4 3 2 4v15c3-1 6-1 10 2 4-3 7-3 10-2V4c-2-1-6-2-10 1Zm0 0v16"/>',
-  chat: '<path d="M21 11a9 9 0 0 1-9 9 10 10 0 0 1-4-1l-6 2 2-6a9 9 0 1 1 17-4Z"/><path d="M8 11h8m-8 4h5"/>',
-  arrow: '<path d="M5 12h14m-5-5 5 5-5 5"/>',
-  forward: '<path d="M4 20v-6a6 6 0 0 1 6-6h10m-5-5 5 5-5 5"/>',
-  settings:
-    '<circle cx="12" cy="12" r="3"/><path d="m9 3-1 3-3 1-2 3 2 2-1 4 3 1 2 4h4l2-3 4-1 1-4-2-2 1-4-3-1-2-3H9Z"/>',
-  check: '<path d="m5 12 4 4L19 6"/>',
-  close: '<path d="m6 6 12 12M6 18 18 6"/>',
-  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  mic: '<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/>',
-  shield:
-    '<path d="m12 2 9 4v6c0 5-9 10-9 10S3 17 3 12V6l9-4Z"/><path d="m8 12 3 3 5-6"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
-  logout: '<path d="M9 3H4v18h5m5-5 4-4-4-4m-6 4h12"/>',
-  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
-  chevron: '<path d="m9 5 7 7-7 7"/>',
-  left: '<path d="m15 5-7 7 7 7"/>',
-  send: '<path d="m22 2-7 20-4-9-9-4 20-7ZM11 13 22 2"/>',
-};
-const icon = (n) =>
-  `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[n] || paths.check}</svg>`;
-const brand =
-  '<a class="brand" href="#overview">buerohelfer.ai</a>';
-const demoBookingUrl = "https://calendly.com/mail-rick/30min";
 let session,
   clerk,
   state,
@@ -172,7 +145,13 @@ async function refresh() {
   state = next;
   render();
 }
+function publicLanding() {
+  return location.pathname === "/" &&
+    ["", "#content", "#vorteile", "#so-funktionierts"].includes(location.hash) && !clerkInvitePath;
+}
 async function init() {
+  if (publicLanding()) return;
+  document.querySelector('meta[name="robots"]')?.setAttribute("content", "noindex, nofollow");
   try {
     const auth = await api("/api/auth/config");
     if (auth.publishableKey) await loadClerk(auth.publishableKey);
@@ -223,6 +202,11 @@ async function loadClerk(publishableKey) {
   });
 }
 window.addEventListener("hashchange", () => {
+  if (publicLanding()) {
+    if (session?.user) location.reload();
+    return;
+  }
+  if (!session) { init(); return; }
   clearAudio();
   page = location.hash.slice(1) || "overview";
   selectedSlot = null;
@@ -251,29 +235,7 @@ function renderAuth() {
   }
   if (location.pathname === "/login") return renderLogin();
   document.title = "buerohelfer.ai · Telefonempfang fürs Handwerk";
-  $("#app").innerHTML =
-    `<div class="landing-page approved-landing">
-<header class="option-nav"><a class="brand option-brand" href="#content" aria-label="buerohelfer.ai Startseite">buerohelfer.ai</a><nav aria-label="Hauptnavigation"><a href="#so-funktionierts">So funktioniert’s</a><a href="#vorteile">Vorteile</a></nav><a class="option-login" href="/login">Anmelden ↗</a></header>
-<main id="content"><section class="option-hero landing-hero">
-      <div class="option-copy">
-        <p class="option-kicker">Weniger Unterbrechung. Mehr Handwerk.</p>
-        <h1>Ein Anruf kommt.<br><em>Der Kopf bleibt frei.</em></h1>
-        <p class="option-intro">buerohelfer.ai hört zu, klärt das Anliegen und schickt das Wesentliche in Ihr WhatsApp.</p>
-        <a class="option-cta" href="${demoBookingUrl}" target="_blank" rel="noopener noreferrer">Demo vereinbaren <span aria-hidden="true">↗</span></a>
-      </div>
-      <div class="option-visual" aria-label="Beispiel: vom Anruf zur WhatsApp-Zusammenfassung">
-        <article class="call-step"><div class="option-call"><span class="call-symbol brand-avatar" aria-hidden="true">BH</span><div><strong>Lisa Bergmann ruft an</strong><small>buerohelfer.ai nimmt entgegen</small></div><span class="call-dot"></span></div><p>Sie arbeiten weiter.<br>Ihr Empfang hört zu.</p></article>
-        <article class="result-step"><div class="phone-slot"><div class="whatsapp-card">
-          <div class="iphone-screen"><div class="iphone-status"><span>9:41</span><span class="iphone-island"></span><span>▮▮▮ ▰</span></div>
-          <div class="wa-header"><span class="wa-back">${icon("left")}</span><span class="wa-avatar brand-avatar" aria-hidden="true">BH</span><div><strong>buerohelfer.ai</strong><small>WhatsApp · Beispiel</small></div><span class="wa-phone">${icon("phone")}</span></div>
-          <div class="wa-conversation"><span class="wa-day">Heute</span><div class="wa-message wa-incoming"><p class="wa-message-title">📞 <strong>Neuer Anruf</strong></p><div class="wa-details"><p><span>👤</span><span><strong>Lisa Bergmann</strong><br><span class="example-number">+49 89 555 01 234</span></span></p><p><span>🔧</span><span>Heizung · Klopfgeräusche</span></p><p><span>🕒</span><span>Rückruf gewünscht<br><strong>Heute Nachmittag</strong></span></p></div><p>Frau Bergmann berichtet von klopfenden Geräuschen an ihrer Heizung. Sie bittet um einen Rückruf heute Nachmittag, um das weitere Vorgehen zu besprechen.<span class="wa-time-space"></span></p><span class="wa-time">10:42</span></div></div>
-          <div class="wa-compose"><span class="wa-plus">＋</span><span class="wa-input">Nachricht</span><span class="wa-mic">${icon("mic")}</span></div><div class="iphone-home"><span></span></div></div>
-        </div></div><p class="result-caption">Ein Anruf. Alles Wichtige in Ihrem WhatsApp.</p></article>
-      </div>
-</section>
-<section class="benefits" id="vorteile"><div><span>01 / Erreichbar bleiben</span><h2>Ein offenes Ohr.<br>Auch wenn Sie anpacken.</h2></div><div><span>02 / Klarheit bekommen</span><h2>Das Anliegen geklärt.<br>Der Rückruf vorbereitet.</h2></div><div><span>03 / In Ruhe weiterarbeiten</span><h2>Alles Wichtige.<br>Direkt in Ihrem WhatsApp.</h2></div></section>
-<section class="landing-how" id="so-funktionierts"><div class="how-copy"><span class="eyebrow">Einfach eingerichtet</span><h2>Sie geben den Rahmen vor.</h2><p>buerohelfer.ai nutzt die Informationen, die Sie für Ihren Betrieb hinterlegen. Sie können die Angaben prüfen und freigeben, bevor ein Telefonanschluss eingerichtet wird.</p></div><ol class="how-steps"><li><span>01</span><div><strong>Betrieb beschreiben</strong><p>Leistungen, Zeiten und Einsatzgebiet hinterlegen.</p></div></li><li><span>02</span><div><strong>Antworten abstimmen</strong><p>Prüfen, was der Empfang sagen und wann er weiterleiten soll.</p></div></li><li><span>03</span><div><strong>Rückrufe organisieren</strong><p>Erfasste Anliegen übersichtlich ansehen und bearbeiten.</p></div></li></ol></section></main><footer class="closing"><p>Sie kümmern sich ums Handwerk.<br>Wir kümmern uns ums Hallo.</p><a class="closing-name" href="#content">buerohelfer.ai</a></footer>
-    </div>`;
+  $("#app").innerHTML = landingPage();
 }
 function renderLogin() {
   if (clerkSignInView?.element.isConnected &&
@@ -291,7 +253,7 @@ function renderLogin() {
           <div class="auth-box">${session?.enrollmentMode === "public" ? `<div class="auth-tabs" role="tablist" aria-label="Kontozugang"><button role="tab" aria-selected="${authMode === "register"}" class="${authMode === "register" ? "active" : ""}" data-auth="register">Konto erstellen</button><button role="tab" aria-selected="${authMode === "login"}" class="${authMode === "login" ? "active" : ""}" data-auth="login">Anmelden</button></div>` : '<p class="notice small">Privater Zugang</p>'}<form id="auth-form">${authMode === "register" ? '<label class="field">Wie heißt Ihr Betrieb?<input name="businessName" placeholder="z. B. Meisterbetrieb Bergmann" required maxlength="120" autocomplete="organization"></label><label class="field">Ihre Kontakt-Mobilnummer<input name="phone" type="tel" placeholder="+491701234567" required autocomplete="tel"></label>' : ""}<label class="field">Ihre E-Mail-Adresse<input name="email" type="email" placeholder="name@ihr-betrieb.de" required maxlength="254" autocomplete="username"><span class="hint">Verwenden Sie die E-Mail-Adresse Ihrer Einladung.</span></label><label class="field">Passwort<input name="password" type="password" placeholder="Mindestens 12 Zeichen" required minlength="12" autocomplete="${authMode === "register" ? "new-password" : "current-password"}"></label><div id="auth-error" role="alert"></div><button class="btn" type="submit">${authMode === "register" ? "Betrieb einrichten" : "Anmelden"}${icon("arrow")}</button></form><p class="privacy-note">Melden Sie sich mit Ihrem persönlichen Zugang an.</p></div>
           <div class="login-invitation"><p>Noch kein Kunde?<span>Vereinbaren Sie einen Demo-Anruf. Im Gespräch klären wir die Einrichtung und Ihren Zugang.</span></p><a class="login-demo" href="${demoBookingUrl}" target="_blank" rel="noopener noreferrer">Demo vereinbaren ${icon("arrow")}</a></div>
         </main>
-        <footer class="login-footer">${icon("shield")} Persönlicher Zugang für Ihren Betrieb</footer>
+        <footer class="login-footer">${icon("shield")} Persönlicher Zugang für Ihren Betrieb</footer>${legalLinks}
       </section>
       <aside class="login-visual" aria-label="Sonnenbeschienene Werkstatt mit einem grünen Telefon">
         <img src="/login-workshop.png" alt="" fetchpriority="high">
@@ -618,7 +580,7 @@ function render() {
     (x) => x.status === "requested",
   ).length;
   $("#app").innerHTML =
-    `<div class="shell"><aside class="sidebar" id="sidebar">${brand}<div class="business-switch"><div class="avatar">${esc(name.slice(0, 2).toUpperCase())}</div><div><strong>${esc(name)}</strong><small>${session.user.role === "operator" ? "Betreiberansicht" : "Ihr Betriebsbereich"}</small></div></div>${session.user.role === "operator" ? '<button class="btn secondary compact operator-return" id="back-businesses">Alle Betriebe</button>' : ""}<div class="nav-label">ARBEITSPLATZ</div><nav class="nav" aria-label="Hauptnavigation">${navItems.map(([id, i, label]) => `<a href="#${id}" ${page === id ? 'aria-current="page"' : ""} class="${page === id ? "active" : ""}">${icon(i)}${label}${id === "calendar" && pending ? `<span class="count">${pending}</span>` : ""}</a>`).join("")}</nav><div class="sidebar-foot"><nav class="nav"><a href="#settings" class="${page === "settings" ? "active" : ""}">${icon("settings")}Einstellungen</a></nav><div class="sidebar-help"><h3>Ein guter Empfang beginnt hier.</h3><p>Hinterlegen Sie, was Ihr Betrieb kann und wann Sie zurückrufen.</p><a class="btn secondary compact" href="#profile">Betriebswissen pflegen ${icon("arrow")}</a></div><div class="owner"><div class="avatar">IN</div><div><strong>${session.user.role === "operator" ? "Betreiberkonto" : "Inhaberkonto"}</strong><small>Mit Passwort geschützt</small></div><button class="icon-btn" id="logout" aria-label="Abmelden">${icon("logout")}</button></div></div></aside><div class="workspace"><header class="topbar"><button class="icon-btn mobile-menu" id="mobile-menu" aria-label="Menü öffnen">${icon("menu")}</button><div class="breadcrumb"><span>Mein Betrieb</span><span>/</span><strong>${esc(navItems.find((x) => x[0] === page)?.[2] || "Einstellungen")}</strong></div><div class="topbar-actions"><button class="btn secondary compact" data-reception>${icon("phone")}Demo-Anruf</button><span>Geschützter Betriebsbereich</span><span class="tag ${state.service?.status === "active" ? "green" : "grey"}"><span class="dot"></span>${esc(serviceLabel(state.service?.status))}</span></div></header><main class="main" id="content" tabindex="-1">${view()}<footer class="footer"><span>buerohelfer.ai</span><span>Verbindungsstatus unter Einstellungen</span></footer></main></div></div>`;
+    `<div class="shell"><aside class="sidebar" id="sidebar">${brand}<div class="business-switch"><div class="avatar">${esc(name.slice(0, 2).toUpperCase())}</div><div><strong>${esc(name)}</strong><small>${session.user.role === "operator" ? "Betreiberansicht" : "Ihr Betriebsbereich"}</small></div></div>${session.user.role === "operator" ? '<button class="btn secondary compact operator-return" id="back-businesses">Alle Betriebe</button>' : ""}<div class="nav-label">ARBEITSPLATZ</div><nav class="nav" aria-label="Hauptnavigation">${navItems.map(([id, i, label]) => `<a href="#${id}" ${page === id ? 'aria-current="page"' : ""} class="${page === id ? "active" : ""}">${icon(i)}${label}${id === "calendar" && pending ? `<span class="count">${pending}</span>` : ""}</a>`).join("")}</nav><div class="sidebar-foot"><nav class="nav"><a href="#settings" class="${page === "settings" ? "active" : ""}">${icon("settings")}Einstellungen</a></nav><div class="sidebar-help"><h3>Ein guter Empfang beginnt hier.</h3><p>Hinterlegen Sie, was Ihr Betrieb kann und wann Sie zurückrufen.</p><a class="btn secondary compact" href="#profile">Betriebswissen pflegen ${icon("arrow")}</a></div><div class="owner"><div class="avatar">IN</div><div><strong>${session.user.role === "operator" ? "Betreiberkonto" : "Inhaberkonto"}</strong><small>Mit Passwort geschützt</small></div><button class="icon-btn" id="logout" aria-label="Abmelden">${icon("logout")}</button></div></div></aside><div class="workspace"><header class="topbar"><button class="icon-btn mobile-menu" id="mobile-menu" aria-label="Menü öffnen">${icon("menu")}</button><div class="breadcrumb"><span>Mein Betrieb</span><span>/</span><strong>${esc(navItems.find((x) => x[0] === page)?.[2] || "Einstellungen")}</strong></div><div class="topbar-actions"><button class="btn secondary compact" data-reception>${icon("phone")}Demo-Anruf</button><span>Geschützter Betriebsbereich</span><span class="tag ${state.service?.status === "active" ? "green" : "grey"}"><span class="dot"></span>${esc(serviceLabel(state.service?.status))}</span></div></header><main class="main" id="content" tabindex="-1">${view()}<footer class="footer"><span>buerohelfer.ai</span><span>Verbindungsstatus unter Einstellungen</span>${legalLinks}</footer></main></div></div>`;
   if (session.user.role === "operator")
     $("#back-businesses").onclick = async () => {
       clearAudio();

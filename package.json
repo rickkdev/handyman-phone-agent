@@ -12,7 +12,9 @@
     "test": "node --test tests/*.test.mjs",
     "verify": "node scripts/verify.mjs",
     "verify:ui": "node scripts/verify-ui.mjs",
-    "verify:ui:failure-control": "node scripts/verify-ui.mjs --fail-control"
+    "verify:ui:failure-control": "node scripts/verify-ui.mjs --fail-control",
+    "build:landing": "node scripts/build-landing.mjs",
+    "assets:brand": "node scripts/generate-brand-assets.mjs"
   },
   "devDependencies": {
     "playwright": "^1.65.2"

@@ -2560,3 +2560,28 @@ dialog::backdrop {
 }
 
 .incoming-call-icon.brand-avatar { border-radius: 8px; background: var(--brand-accent); color: var(--brand-ink); }
+
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  font-size: 12px;
+}
+.legal-links a { color: #57496b; text-decoration: underline; text-underline-offset: 3px; }
+.legal-links a:hover { color: #31243f; }
+.legal-content { max-width: 760px; margin: 0 auto; padding: 48px 20px 80px; color: #30243f; }
+.legal-content h1 { margin-bottom: 20px; font-size: clamp(32px, 5vw, 48px); line-height: 1.15; }
+.legal-content h2 { margin: 36px 0 12px; font-size: 22px; line-height: 1.35; }
+.legal-content p, .legal-content li { font-size: 16px; line-height: 1.75; }
+.legal-content p + p { margin-top: 16px; }
+.legal-content ul { padding-left: 24px; }
+.legal-content li + li { margin-top: 10px; }
+.legal-content a { color: #574177; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.legal-content .legal-intro { font-size: 19px; line-height: 1.6; margin-bottom: 16px; }
+.login-panel > .legal-links { margin-top: 16px; }
+.footer { flex-wrap: wrap; gap: 14px; }
+@media (max-width: 650px) {
+  .legal-content { padding: 30px 20px 50px; }
+  .legal-content h2 { font-size: 20px; }
+  .landing-footer .legal-links { width: 100%; }
+}

@@ -64,3 +64,6 @@
   .approved-landing .closing p { font-size: 12px; }
   .approved-landing .closing-name { display: none; }
 }
+
+.approved-landing .closing { flex-wrap: wrap; }
+.approved-landing .closing-legal { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 30px; width: 100%; color: #62586d; font-size: 12px; }

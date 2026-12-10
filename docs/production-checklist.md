@@ -1,6 +1,6 @@
 # Production checklist for the first two customers
 
-Updated 7 December 2026 after the operator revised the scope. There are no customers, production server, or domain yet.
+Updated 10 December 2026. The public domain is `buerohelfer.ai`, and Vercel is selected for the static landingpage. The customer application still needs an always-on server and persistent storage. No deployment or real customer operation is verified.
 
 ## Agreed scope
 
@@ -8,7 +8,7 @@ The operator contacts businesses personally. Customers sign a separate contract 
 
 Usage and provider-reported costs are monitored. Per-call duration and simultaneous-call limits protect infrastructure. They are operational safeguards, not monthly allowances or a guaranteed spending ceiling. Provider account funding and any automatic recharge remain separate account settings.
 
-Business identity and production account setup will be supplied later. Local implementation is authorized. Deployment, provider changes, purchases, registration, real calls, messages, and production deletion still require specific authorization under AGENTS.md.
+The provider is LunikLabs GmbH, Neuer Wall 10, 20354 Hamburg, with support contact info@luniklabs.com. Production account setup and provider agreements still need confirmation. Local implementation is authorized. Deployment, provider changes, purchases, registration, real calls, messages, and production deletion still require specific authorization under AGENTS.md.
 
 ## Implemented and locally verified
 
@@ -51,7 +51,7 @@ These checks establish local application behavior. Provider responses in automat
 - [ ] Select an always-on host and persistent storage, obtain access, authorize deployment, and publish the real HTTPS URL.
 - [ ] Exercise the Docker artifact on a machine with Docker. Docker is unavailable in this development environment.
 - [ ] Inject production credentials through secure entry. Confirm current Vapi funding and provider model/voice access.
-- [ ] Supply legal business identity, support contact, and provider/privacy agreement decisions before processing real callers.
+- [ ] Review the prepared legal pages and confirm provider/privacy agreements before processing real callers. See [static landing launch](landing-launch.md).
 - [ ] Authorize and configure dedicated telephone resources. Keep all reference resources unchanged.
 - [ ] Register an eligible own-brand WhatsApp sender, verify Meta access/business requirements, and obtain template approval.
 - [ ] Select two controlled owner recipients and a controlled caller. Obtain their consent and authorize real tests with a spending allowance.

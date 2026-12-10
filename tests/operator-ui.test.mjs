@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-const source = readFileSync(
-  new URL("../public/app.js", import.meta.url),
-  "utf8",
-).replace(/^init\(\);\r?$/m, "");
+const source = ["ui.js", "landing.js", "app.js"].map((name) => readFileSync(
+  new URL(`../public/${name}`, import.meta.url), "utf8",
+).replace(/^import .*;\r?$/gm, "").replace(/^export /gm, "")).join("\n")
+  .replace(/^init\(\);\r?$/m, "");
 
 function ui(fetch = async () => Response.json({}), location = {}) {
   const nodes = new Map();
@@ -16,6 +16,7 @@ function ui(fetch = async () => Response.json({}), location = {}) {
       nodes.set(selector, {
         classList: { add() {}, remove() {} },
         scrollIntoView() {},
+        setAttribute(name, value) { this[name] = value; },
         closest: (parent) => node(`${selector} ${parent}`),
         before() {},
         children: [],
@@ -375,4 +376,16 @@ test("customer Clerk login shows only its sign-in without operator access", () =
   const children = node(".auth-box").children;
   assert.equal(children.length, 1);
   assert.equal(children[0].id, "clerk-sign-in");
+});
+
+test("public landing visits and section anchors do not initialize authentication or replace content", async () => {
+  let requests = 0;
+  const { run, node } = ui(async () => { requests++; return Response.json({}); }, { hash: "" });
+  node("#app").innerHTML = "server-rendered landing";
+  await run("init()");
+  assert.equal(requests, 0);
+  assert.equal(node("#app").innerHTML, "server-rendered landing");
+  run('location.hash = "#vorteile"; window.onhashchange()');
+  assert.equal(requests, 0);
+  assert.equal(node("#app").innerHTML, "server-rendered landing");
 });

@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-const source = readFileSync(
-  new URL("../public/app.js", import.meta.url),
-  "utf8",
-).replace(/^init\(\);\r?$/m, "");
+const source = ["ui.js", "landing.js", "app.js"].map((name) => readFileSync(
+  new URL(`../public/${name}`, import.meta.url), "utf8",
+).replace(/^import .*;\r?$/gm, "").replace(/^export /gm, "")).join("\n")
+  .replace(/^init\(\);\r?$/m, "");
 
 function profileUI({
   tab = "form",

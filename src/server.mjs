@@ -67,8 +67,11 @@ import { operationsStatus as storageOperationsStatus } from "./operations.mjs";
 import { exportBusiness, applyRetention } from "./privacy.mjs";
 import { reconcileCalls } from "./voice.mjs";
 
+import { publicPages, renderPublicDocument, renderAppDocument, renderNotFoundDocument, siteOrigin, sitemap, robots } from "./public-pages.mjs";
+
 const mime = {
   ".html": "text/html; charset=utf-8",
+  ".webmanifest": "application/manifest+json",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
@@ -281,6 +284,7 @@ export function createApp(config) {
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "same-origin",
+        "X-Robots-Tag": "noindex, nofollow",
         ...headers,
       });
       response.end(JSON.stringify(data));
@@ -940,20 +944,48 @@ export function createApp(config) {
         requested = decodeURIComponent(path);
       if (requested.split(/[\\/]/).some((part) => part.startsWith(".")))
         fail(404, "Datei nicht gefunden.");
-      const relative = ["/hero-options", "/hero-options/"].includes(requested)
-        ? "/hero-options.html"
-        : extname(requested) ? requested : "/index.html";
-      const file = resolve(publicRoot, `.${relative}`);
-      if (!file.startsWith(`${publicRoot}${sep}`) || !mime[extname(file)])
-        fail(404, "Datei nicht gefunden.");
-      let content;
-      try {
-        content = await readFile(file);
-      } catch {
-        fail(404, "Datei nicht gefunden.");
+      const origin = siteOrigin(config);
+      if (requested === "/robots.txt" || requested === "/sitemap.xml") {
+        response.writeHead(200, {
+          "Content-Type": requested === "/robots.txt" ? "text/plain; charset=utf-8" : "application/xml; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+        });
+        response.end(method === "HEAD" ? undefined : requested === "/robots.txt" ? robots(origin) : sitemap(origin));
+        return;
       }
-      response.writeHead(200, {
-        "Content-Type": mime[extname(file)],
+      const canonicalPath = requested === "/index.html" ? "/" : requested.replace(/\/$|\.html$/, "");
+      if (canonicalPath !== requested && Object.hasOwn(publicPages, canonicalPath)) {
+        response.writeHead(308, { Location: canonicalPath });
+        response.end();
+        return;
+      }
+      const publicPage = Object.hasOwn(publicPages, requested);
+      const appPage = ["/login", "/admin", "/accept-invitation"].includes(requested);
+      const designPage = ["/hero-options", "/hero-options/"].includes(requested);
+      const relative = designPage ? "/hero-options.html" : publicPage || appPage ? "/index.html" : requested;
+      const file = resolve(publicRoot, `.${relative}`);
+      if (!file.startsWith(`${publicRoot}${sep}`) || (!mime[extname(file)] && extname(file)))
+        fail(404, "Datei nicht gefunden.");
+      let content, status = 200, contentType = mime[extname(file)];
+      if (!extname(file)) status = 404;
+      else {
+        try {
+          content = await readFile(file);
+          if (publicPage) content = renderPublicDocument(content.toString(), requested, origin);
+          else if (appPage) content = renderAppDocument(content.toString());
+        } catch (error) {
+          if (error.code !== "ENOENT" && error.code !== "EISDIR") throw error;
+          status = 404;
+        }
+      }
+      if (status === 404) {
+        contentType = "text/html; charset=utf-8";
+        content = renderNotFoundDocument(await readFile(resolve(publicRoot, "index.html"), "utf8"));
+      }
+      response.writeHead(status, {
+        "Content-Type": contentType,
+        ...(!publicPage && (contentType?.startsWith("text/html") || status === 404) ? { "X-Robots-Tag": "noindex, nofollow" } : {}),
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": [

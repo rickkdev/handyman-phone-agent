@@ -60,7 +60,7 @@ function ui(fetch = async () => Response.json({}), location = {}) {
         context.location.hash = url.hash;
       },
     },
-    window: { addEventListener() {} },
+    window: { addEventListener(type, handler) { this[`on${type}`] = handler; } },
     URL,
     navigator: {},
     URLSearchParams,
@@ -292,6 +292,34 @@ test("Clerk verification routes mount sign-in after a page reload", async () => 
   await run("init()");
   await run("renderSession()");
   assert.equal(run("mounts.length"), 1);
+});
+
+test("admin sign-in returns to admin and keeps verification on the admin route", async () => {
+  const { run } = ui(async () => Response.json({ user: null }), { pathname: "/admin", hash: "" });
+  run('globalThis.mounts = []; clerk = {isSignedIn:false, mountSignIn: (element, options) => mounts.push({element, options})}');
+  await run("init()");
+  assert.equal(run("mounts[0].options?.forceRedirectUrl"), "http://127.0.0.1/admin");
+  run('location.hash = "#/verify-email-address"; window.onhashchange()');
+  assert.equal(run("location.pathname"), "/admin");
+  assert.equal(run("mounts.length"), 1);
+});
+
+test("admin verification opens the operator dashboard only for an operator", async () => {
+  for (const role of ["operator", "owner"]) {
+    const { run, node } = ui(async () => Response.json({ businesses: [] }), {
+      pathname: "/admin", hash: "#/verify-email-address",
+    });
+    run(`session = {user:{id:"fixture",role:${JSON.stringify(role)}}}; clerk = {isSignedIn:true}`);
+    await run("renderSession()");
+    assert.equal(run("location.pathname"), "/admin");
+    if (role === "operator") assert.match(node("#app").innerHTML, /id="create-business-form"/);
+    else {
+      assert.match(node("#clerk-admin-sign-in").innerHTML, /keinen Betreiberzugang/);
+      assert.doesNotMatch(node("#app").innerHTML, /id="create-business-form"/);
+      run('location.hash = "#overview"; window.onhashchange()');
+      assert.match(node("#clerk-admin-sign-in").innerHTML, /keinen Betreiberzugang/);
+    }
+  }
 });
 
 for (const pathname of ["/", "/login", "/admin"]) {

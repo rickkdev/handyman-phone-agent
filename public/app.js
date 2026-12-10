@@ -227,6 +227,7 @@ window.addEventListener("hashchange", () => {
   page = location.hash.slice(1) || "overview";
   selectedSlot = null;
   if (clerkInvitePath) renderClerkInvite();
+  else if (adminPath && session?.user?.role !== "operator") renderAdminAuth();
   else if (location.hash.startsWith("#invite=")) renderInvite();
   else if (session?.user?.role === "operator" && !selectedBusiness)
     renderOperator();
@@ -344,7 +345,9 @@ function renderAdminAuth() {
       await clerk.signOut();
       renderAdminAuth();
     };
-  } else clerk.mountSignIn(mount);
+  } else clerk.mountSignIn(mount, {
+    forceRedirectUrl: `${location.origin}/admin`,
+  });
 }
 function renderClerkInvite() {
   const ticket = new URLSearchParams(location.search).get("__clerk_ticket");

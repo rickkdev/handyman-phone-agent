@@ -65,7 +65,7 @@ import {
 } from "./delivery.mjs";
 import { operationsStatus as storageOperationsStatus } from "./operations.mjs";
 import { exportBusiness, applyRetention } from "./privacy.mjs";
-import { reconcileCalls } from "./voice.mjs";
+import { reconcileCalls, startBrowserCall, endBrowserCall } from "./voice.mjs";
 
 import { publicPages, renderPublicDocument, renderAppDocument, renderNotFoundDocument, siteOrigin, sitemap, robots } from "./public-pages.mjs";
 
@@ -77,6 +77,7 @@ const mime = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".jpg": "image/jpeg",
+  ".webp": "image/webp",
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",
 };
@@ -211,7 +212,7 @@ function getState(db, tenantId, config) {
     },
   };
 }
-export function createApp(config) {
+export function createApp(config, { voiceFetch = fetch } = {}) {
   const db = openDatabase(config.databasePath);
   const clerkClient = config.clerkSecretKey
     ? createClerkClient({ secretKey: config.clerkSecretKey })
@@ -685,7 +686,7 @@ export function createApp(config) {
               return send(200, { ok: true });
             }
             if (
-              !/^(state|export|profile(?:\/(?:approve|extract))?|voice\/transcribe|callbacks(?:\/[a-f0-9-]{36})?|availability|blocks(?:\/[a-f0-9-]{36})?|demo\/(?:reception|whatsapp)|assistant|whatsapp\/(?:link|recipient))$/.test(
+              !/^(state|export|profile(?:\/(?:approve|extract))?|voice\/transcribe|callbacks(?:\/[a-f0-9-]{36})?|availability|blocks(?:\/[a-f0-9-]{36})?|demo\/(?:reception|whatsapp|voice(?:\/end)?)|assistant|whatsapp\/(?:link|recipient))$/.test(
                 action || "",
               )
             )
@@ -827,6 +828,16 @@ export function createApp(config) {
           if (!result.changes) fail(404, "Sperrzeit nicht gefunden.");
           return send(200, { ok: true });
         }
+        if (path === "/api/demo/voice" && method === "POST") {
+          await jsonBody(request);
+          limit(`browser-voice:${tenantId}`, 6);
+          return send(
+            201,
+            await startBrowserCall(db, config, tenantId, { fetchImpl: voiceFetch }),
+          );
+        }
+        if (path === "/api/demo/voice/end" && method === "POST")
+          return send(200, endBrowserCall(db, tenantId, await jsonBody(request)));
         if (path === "/api/demo/reception" && method === "POST") {
           const input = await jsonBody(request);
           return send(
@@ -994,7 +1005,7 @@ export function createApp(config) {
           "style-src 'self' 'unsafe-inline'",
           "img-src 'self' data: https://img.clerk.com",
           "media-src 'self' blob:",
-          `connect-src 'self' ${config.clerkFrontendOrigin} https://*.protect.clerk.com:* https://clerk-telemetry.com https://*.clerk-telemetry.com`,
+          `connect-src 'self' wss://api.vapi.ai ${config.clerkFrontendOrigin} https://*.protect.clerk.com:* https://clerk-telemetry.com https://*.clerk-telemetry.com`,
           "worker-src 'self' blob:",
           "frame-src 'self' https://challenges.cloudflare.com https://*.protect.clerk.com",
           "frame-ancestors 'none'",

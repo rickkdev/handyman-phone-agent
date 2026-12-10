@@ -2585,3 +2585,7 @@ dialog::backdrop {
   .legal-content h2 { font-size: 20px; }
   .landing-footer .legal-links { width: 100%; }
 }
+
+#demo-voice-end[hidden], #demo-voice-retry[hidden] { display: none; }
+#demo-voice-status { min-height: 3em; margin: 20px 0; }
+#demo-voice-status[data-state="error"] { color: #a53131; }

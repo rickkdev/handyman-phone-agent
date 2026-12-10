@@ -1,4 +1,5 @@
 import { icon, brand, demoBookingUrl } from "/ui.js";
+import { startBrowserVoice } from "/browser-voice.js";
 import { landingPage, legalLinks } from "/landing.js";
 
 const $ = (s, root = document) => root.querySelector(s);
@@ -746,7 +747,7 @@ function usageCostLabel(usage) {
 }
 function callRows(calls) {
   return calls.length
-    ? `<div class="row-list">${calls.map((c) => `<button class="call-row" data-call="${esc(c.id)}"><div class="call-icon">${icon("phone")}</div><div class="call-info"><strong>${esc(c.callerName || "Anrufer")}</strong><p>${esc(c.summary || c.question || "Gespräch erfasst")}</p></div><div class="call-meta"><span>${esc(dayLabel(c.createdAt))} · ${esc(time(c.createdAt))}</span><span class="tag grey">${c.simulated || c.source === "simulation" ? "Simulierter Anruf" : "Gespräch"}</span></div>${icon("chevron")}</button>`).join("")}</div>`
+    ? `<div class="row-list">${calls.map((c) => `<button class="call-row" data-call="${esc(c.id)}"><div class="call-icon">${icon("phone")}</div><div class="call-info"><strong>${esc(c.callerName || "Anrufer")}</strong><p>${esc(c.summary || c.question || "Gespräch erfasst")}</p></div><div class="call-meta"><span>${esc(dayLabel(c.createdAt))} · ${esc(time(c.createdAt))}</span><span class="tag grey">${c.source === "browser_demo" ? "Browser-Demo" : c.simulated || c.source === "simulation" ? "Simulierter Anruf" : "Gespräch"}</span></div>${icon("chevron")}</button>`).join("")}</div>`
     : empty(
         "Hier wartet kein Kunde vergeblich",
         "Testen Sie Ihren Empfang mit einer lokalen Anfrage.",
@@ -1022,7 +1023,7 @@ function bindPage() {
         const c = state.calls.find((c) => c.id === b.dataset.call);
         modal(
           "Gespräch im Überblick",
-          `<span class="tag grey">${c.simulated || c.source === "simulation" ? "Simulierter Anruf" : "Gespräch"}</span><h3 style="margin-top:20px">${esc(c.callerName || "Anrufer")}</h3><p class="small muted">${esc(dayLabel(c.createdAt))} · ${esc(time(c.createdAt))} Uhr</p><p class="prewrap">${esc(c.summary)}</p><hr class="divider"><p class="small muted">Keine Aufnahme gespeichert. Ein vorgemerkter Rückruf ist kein bestätigter Arbeitstermin.</p><a class="btn secondary" href="#calendar" id="go-calendar">Rückrufkalender öffnen</a>`,
+          `<span class="tag grey">${c.source === "browser_demo" ? "Browser-Demo" : c.simulated || c.source === "simulation" ? "Simulierter Anruf" : "Gespräch"}</span><h3 style="margin-top:20px">${esc(c.callerName || "Anrufer")}</h3><p class="small muted">${esc(dayLabel(c.createdAt))} · ${esc(time(c.createdAt))} Uhr</p><p class="prewrap">${esc(c.summary)}</p><hr class="divider"><p class="small muted">Keine Aufnahme gespeichert. Ein vorgemerkter Rückruf ist kein bestätigter Arbeitstermin.</p><a class="btn secondary" href="#calendar" id="go-calendar">Rückrufkalender öffnen</a>`,
         );
         $("#go-calendar").onclick = () => $("#modal").close();
       }),
@@ -1513,9 +1514,64 @@ async function receptionModal() {
     navigate("profile");
     return;
   }
+  const voicePath = businessPath("/api/demo/voice");
+  const dialog = modal(
+    "Demo-Anruf",
+    `<p class="small muted">Sprechen Sie mit dem KI-Empfang von ${esc(state.business.name)} über Ihr Mikrofon und Ihre Lautsprecher. Er nutzt das freigegebene Betriebswissen und dieselben Gesprächsregeln wie am Telefon.</p><div class="notice small">Browser-Gespräch · keine Telefonnummer wird gewählt und keine WhatsApp-Nachricht versendet. Ausdrücklich gewünschte Rückrufe werden als vorläufige Demo-Anfragen gespeichert.</div><p id="demo-voice-status" class="form-status" role="status" aria-live="polite" data-state="connecting"></p><div class="actions"><button class="btn" id="demo-voice-end">Gespräch beenden</button><button class="btn secondary" id="demo-voice-retry" hidden>Erneut versuchen</button></div><details style="margin-top:24px"><summary>Weitere Testmöglichkeiten</summary><p class="small muted">Die Textsimulation prüft Formularabläufe ohne Sprachverbindung.</p><button class="btn ghost compact" id="demo-text-simulation">Textsimulation öffnen</button></details>`,
+  );
+  const status = $("#demo-voice-status");
+  const end = $("#demo-voice-end");
+  const retry = $("#demo-voice-retry");
+  const post = async (path, body = {}) => {
+    const token = clerk?.session ? await clerk.session.getToken() : null;
+    const response = await fetch(path, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(session?.csrfToken ? { "X-CSRF-Token": session.csrfToken } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Das Gespräch konnte nicht gestartet werden.");
+    return result;
+  };
+  let voice;
+  const start = () => {
+    retry.hidden = true;
+    end.hidden = false;
+    voice = startBrowserVoice({
+      createSession: () => post(voicePath),
+      endSession: (id) => post(`${voicePath}/end`, { id }),
+      onState: (phase, message) => {
+        status.dataset.state = phase;
+        status.textContent = message;
+        end.hidden = phase === "ended" || phase === "error";
+        retry.hidden = !end.hidden;
+      },
+    });
+  };
+  end.onclick = () => voice.stop();
+  retry.onclick = start;
+  dialog.addEventListener("close", () => voice.stop(), { once: true });
+  dialog.addEventListener("cancel", () => voice.stop(), { once: true });
+  $("#demo-text-simulation").onclick = () => {
+    voice.stop();
+    dialog.close();
+    receptionSimulationModal();
+  };
+  start();
+}
+async function receptionSimulationModal() {
+  if (!state.profile.approved) {
+    toast("Bitte zuerst Betriebswissen speichern und freigeben.");
+    navigate("profile");
+    return;
+  }
   selectedSlot = null;
   modal(
-    "Demo-Anruf lokal testen",
+    "Empfang als Text simulieren",
     `<div class="notice small">Textsimulation · keine Telefonverbindung und keine WhatsApp-Nachricht. Der Empfang liest nur Ihren freigegebenen Wissensstand.</div><form id="reception-form" style="margin-top:20px">${callerFields()}<label class="field">Was möchte der Anrufer?<textarea name="question" placeholder="Welche Leistungen bieten Sie an? Ich hätte gern einen Rückruf." required></textarea></label><label class="field">Optionales Rückrufdatum<input id="reception-date" type="date" value="${calendarDate}"></label><div class="slots" id="availability"></div><p class="small muted">Optional ein freies Fenster auswählen. Der Rückruf bleibt vorläufig.</p><button class="btn" type="submit">Empfang simulieren ${icon("phone")}</button><div id="reception-result" class="form-status" role="status"></div></form>`,
   );
   loadAvailability($("#modal"));

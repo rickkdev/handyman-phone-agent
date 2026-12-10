@@ -1,5 +1,118 @@
 import { randomUUID } from "node:crypto";
 import { handleVapi } from "./webhooks.mjs";
+import { transaction } from "./db.mjs";
+import { buildCallAssistant } from "./assistant.mjs";
+import { fail, getProfile, now, text } from "./domain.mjs";
+
+export async function startBrowserCall(
+  db,
+  config,
+  tenantId,
+  { fetchImpl = fetch } = {},
+) {
+  if (!config.credentials.VAPI_API_KEY)
+    fail(
+      503,
+      "Der Browser-Anruf ist noch nicht eingerichtet. Der Vapi-Zugang fehlt.",
+    );
+  if (!config.publicOrigin?.startsWith("https://"))
+    fail(
+      503,
+      "Der Browser-Anruf benötigt einen erreichbaren HTTPS-Webhook für das Betriebswissen.",
+    );
+  const { approved, approvedVersion } = getProfile(db, tenantId);
+  if (!approved) fail(409, "Bitte zuerst Betriebswissen speichern und freigeben.");
+  const id = randomUUID();
+  const maxDurationSeconds = config.maxCallDurationSeconds || 600;
+  transaction(db, () => {
+    const status = db
+      .prepare("SELECT status FROM business_access WHERE tenant_id=?")
+      .get(tenantId)?.status;
+    if (!["setup", "active"].includes(status))
+      fail(403, "Der Empfang dieses Betriebs wurde angehalten.");
+    const before = new Date(
+      Date.now() - (maxDurationSeconds + 300) * 1000,
+    ).toISOString();
+    db.prepare(
+      "UPDATE calls SET status='report_missing' WHERE source IN ('vapi','browser_demo') AND status IN ('connecting','in_progress') AND created_at<?",
+    ).run(before);
+    const total = db
+      .prepare(
+        "SELECT COUNT(*) AS count FROM calls WHERE source IN ('vapi','browser_demo') AND status IN ('connecting','in_progress')",
+      )
+      .get().count;
+    const own = db
+      .prepare(
+        "SELECT COUNT(*) AS count FROM calls WHERE tenant_id=? AND source IN ('vapi','browser_demo') AND status IN ('connecting','in_progress')",
+      )
+      .get(tenantId).count;
+    if (
+      total >= (config.maxConcurrentCalls || 4) ||
+      own >= (config.maxConcurrentCallsPerBusiness || 2)
+    )
+      fail(503, "Der Empfang ist ausgelastet. Bitte später erneut versuchen.");
+    db.prepare("INSERT INTO calls VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(
+      id, tenantId, null, "", "", "", "", "{}", "browser_demo", "connecting", now(),
+    );
+    db.prepare(
+      "INSERT INTO call_metrics(call_id,approved_version,profile_snapshot) VALUES(?,?,?)",
+    ).run(id, approvedVersion || null, JSON.stringify(approved));
+  });
+  try {
+    const response = await fetchImpl("https://api.vapi.ai/call", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.credentials.VAPI_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        assistant: buildCallAssistant(approved, config),
+        transport: {
+          provider: "vapi.websocket",
+          audioFormat: { format: "pcm_s16le", container: "raw", sampleRate: 16000 },
+        },
+      }),
+      signal: AbortSignal.timeout(20000),
+      redirect: "error",
+    });
+    if (!response.ok) throw new Error("Provider unavailable");
+    const call = await response.json();
+    const providerId =
+      typeof call.id === "string" && /^[a-f0-9-]{36}$/i.test(call.id)
+        ? call.id
+        : null;
+    const url = new URL(call.transport?.websocketCallUrl);
+    if (
+      !providerId ||
+      call.type !== "vapi.websocketCall" ||
+      url.protocol !== "wss:" ||
+      url.hostname !== "api.vapi.ai" ||
+      url.port || url.username || url.password
+    )
+      throw new Error("Invalid browser transport");
+    db.prepare(
+      "UPDATE calls SET provider_id=?,status='in_progress' WHERE id=? AND tenant_id=? AND status='connecting'",
+    ).run(providerId, id, tenantId);
+    return { id, websocketUrl: url.href, sampleRate: 16000, maxDurationSeconds };
+  } catch {
+    db.prepare(
+      "UPDATE calls SET status='failed' WHERE id=? AND tenant_id=? AND status='connecting'",
+    ).run(id, tenantId);
+    fail(502, "Der Browser-Anruf konnte nicht verbunden werden. Bitte erneut versuchen.");
+  }
+}
+
+export function endBrowserCall(db, tenantId, input) {
+  const id = text(input.id, "Demo-Anruf-ID", 150);
+  const call = db
+    .prepare("SELECT id FROM calls WHERE id=? AND tenant_id=? AND source='browser_demo'")
+    .get(id, tenantId);
+  if (!call) fail(404, "Dieser Demo-Anruf wurde nicht gefunden.");
+  db.prepare(
+    "UPDATE calls SET status='ended' WHERE id=? AND status IN ('connecting','in_progress')",
+  ).run(id);
+  return { ok: true };
+}
 
 export async function reconcileCalls(db, config, { fetchImpl = fetch } = {}) {
   if (!config.voiceEnabled || !config.credentials.VAPI_API_KEY)

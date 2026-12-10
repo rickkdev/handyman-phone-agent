@@ -15,7 +15,7 @@ The command prints `PASS doctor` when `/api/health` succeeds and the real privat
 
 ## Doctor
 
-The driver checks the real `/api/health` response and the rendered `#auth-form`. It verifies that public registration is absent. It logs in through that form and requires `#create-business-form` before driving operator actions.
+The driver checks the real `/api/health` response, the landing image and scroll motion, the reduced-motion fallback, and the rendered `#auth-form`. It verifies that public registration is absent. It logs in through that form and requires `#create-business-form` before driving operator actions.
 
 If the doctor fails, inspect `.audit/ui-verification/result.json` and `failure.png`. Do not bypass authentication or use internal database setters to get past a failure.
 
@@ -32,6 +32,9 @@ Run `node scripts/verify-ui.mjs --fail-control` to prove the doctor rejects a pl
 The passing run writes these artifacts outside Git:
 
 - `.audit/ui-verification/result.json` records expected step names, actual steps, each exit code, result, cleanup, and unexpected browser network attempts.
+- `.audit/ui-verification/owner-browser-demo-permission.png` shows actionable microphone-denial feedback.
+- `.audit/ui-verification/owner-browser-demo-active.png` shows the browser audio fixture in its active state.
+- `.audit/ui-verification/landing-workshop.png` and `landing-workshop-mobile.png` show the generated workshop panel.
 - `.audit/ui-verification/operator.png` shows the two-business operator dashboard.
 - `.audit/ui-verification/operator-mobile.png` shows the operator dashboard at 390 pixels.
 - `.audit/ui-verification/owner-whatsapp-setup.png` shows the saved recipient and connection requirements.
@@ -39,7 +42,7 @@ The passing run writes these artifacts outside Git:
 
 Read `result.json` after cleanup. Require `passed: true`, `completedSteps: 14`, `expectedCount: 14`, `cleanedUp: true`, and no unexpected external browser requests. Inspect the screenshots for usability. A matching screenshot or passing local test does not prove a real phone call, WhatsApp delivery, hosted HTTPS deployment, or carrier forwarding.
 
-The driver disables voice webhooks, WhatsApp webhooks, delivery, and scheduled backups. It clears provider credentials for its process and points credential loading at a nonexistent file inside the temporary directory. Each browser context blocks requests outside the isolated localhost origin. Provider-side fixture tests remain in `npm run verify`.
+The driver disables voice webhooks, WhatsApp webhooks, delivery, and scheduled backups. It clears provider credentials for its process and points credential loading at a nonexistent file inside the temporary directory. Each browser context blocks requests outside the isolated localhost origin. The demo step also checks microphone-denial feedback and actual AudioWorklet capture/playback with a synthetic microphone and a local transport fixture. It asserts that ending releases the microphone and closes the socket. This fixture does not connect to Vapi or prove an AI conversation. Provider-side fixture tests remain in `npm run verify`.
 
 ## Cleanup
 

@@ -135,3 +135,14 @@ ${JSON.stringify(profile)}`,
     },
   };
 }
+
+export function buildCallAssistant(profile, config) {
+  return {
+    ...buildAssistant(profile, config.credentials.ELEVENLABS_VOICE_ID),
+    maxDurationSeconds: config.maxCallDurationSeconds || 600,
+    server: {
+      url: `${config.publicOrigin.replace(/\/$/, "")}/webhooks/vapi`,
+      headers: { "x-vapi-secret": config.webhookSecret },
+    },
+  };
+}

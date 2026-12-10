@@ -21,7 +21,7 @@ import {
   extractProfile,
   addMessage,
 } from "./domain.mjs";
-import { buildAssistant } from "./assistant.mjs";
+import { buildCallAssistant } from "./assistant.mjs";
 import { recordInbound, handleConsent, whatsappRecipient } from "./delivery.mjs";
 
 export function validTwilioSignature(url, params, signature, authToken) {
@@ -227,17 +227,17 @@ export function handleVapi(db, config, payload) {
         Date.now() - ((config.maxCallDurationSeconds || 600) + 300) * 1000,
       ).toISOString();
       db.prepare(
-        "UPDATE calls SET status='report_missing' WHERE source='vapi' AND status='in_progress' AND created_at<?",
+        "UPDATE calls SET status='report_missing' WHERE source IN ('vapi','browser_demo') AND status IN ('connecting','in_progress') AND created_at<?",
       ).run(staleBefore);
       if (!existing) {
         const total = db
           .prepare(
-            "SELECT COUNT(*) AS count FROM calls WHERE source='vapi' AND status='in_progress'",
+            "SELECT COUNT(*) AS count FROM calls WHERE source IN ('vapi','browser_demo') AND status IN ('connecting','in_progress')",
           )
           .get().count;
         const own = db
           .prepare(
-            "SELECT COUNT(*) AS count FROM calls WHERE tenant_id=? AND source='vapi' AND status='in_progress'",
+            "SELECT COUNT(*) AS count FROM calls WHERE tenant_id=? AND source IN ('vapi','browser_demo') AND status IN ('connecting','in_progress')",
           )
           .get(tenantId).count;
         if (
@@ -275,14 +275,7 @@ export function handleVapi(db, config, payload) {
       });
     }
     return {
-      assistant: {
-        ...buildAssistant(profile, config.credentials.ELEVENLABS_VOICE_ID),
-        maxDurationSeconds: config.maxCallDurationSeconds || 600,
-        server: {
-          url: `${config.publicOrigin.replace(/\/$/, "")}/webhooks/vapi`,
-          headers: { "x-vapi-secret": config.webhookSecret },
-        },
-      },
+      assistant: buildCallAssistant(profile, config),
     };
   }
   if (!existing)
@@ -291,11 +284,14 @@ export function handleVapi(db, config, payload) {
       "Der Anruf wurde nicht durch einen authentifizierten Empfang gestartet.",
     );
   if (message.type === "tool-calls") {
+    const browserDemo = existing.source === "browser_demo";
+    const status = db
+      .prepare("SELECT status FROM business_access WHERE tenant_id=?")
+      .get(tenantId)?.status;
     if (
-      config.enforceLifecycle &&
-      db
-        .prepare("SELECT status FROM business_access WHERE tenant_id=?")
-        .get(tenantId)?.status !== "active"
+      browserDemo
+        ? !["setup", "active"].includes(status)
+        : config.enforceLifecycle && status !== "active"
     )
       fail(
         403,
@@ -336,7 +332,9 @@ export function handleVapi(db, config, payload) {
               `${callId}:${toolCallId}`,
               args,
               () => ({
-                callback: createCallback(db, tenantId, args, "vapi"),
+                callback: createCallback(
+                  db, tenantId, args, browserDemo ? "browser_demo" : "vapi",
+                ),
                 notice:
                   "Rückrufwunsch vorläufig aufgenommen. Keine Bestätigung und kein Arbeitstermin.",
               }),
@@ -395,12 +393,14 @@ export function handleVapi(db, config, payload) {
         ON CONFLICT(call_id) DO UPDATE SET duration_seconds=excluded.duration_seconds,cost=excluded.cost,
         ended_reason=excluded.ended_reason,ended_at=excluded.ended_at`,
       ).run(existing.id, duration, cost, reason, now());
-      queueDelivery(db, tenantId, "summary", { callId, summary });
-      queueDelivery(db, tenantId, "provider_cleanup", {
-        providerCallId: callId,
-        reason:
-          "Nach sicherer Speicherung beim Anbieter löschen. Noch keine Löschung autorisiert.",
-      });
+      if (existing.source !== "browser_demo") {
+        queueDelivery(db, tenantId, "summary", { callId, summary });
+        queueDelivery(db, tenantId, "provider_cleanup", {
+          providerCallId: callId,
+          reason:
+            "Nach sicherer Speicherung beim Anbieter löschen. Noch keine Löschung autorisiert.",
+        });
+      }
       db.prepare("INSERT INTO webhook_events VALUES(?,?,?)").run(
         "vapi-report",
         callId,

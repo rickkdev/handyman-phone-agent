@@ -189,6 +189,22 @@ try {
       await page.getByRole("link", { name: "Demo vereinbaren" }).getAttribute("href"),
       "https://calendly.com/mail-rick/30min",
     );
+    const workshop = page.locator(".workshop-image");
+    await workshop.scrollIntoViewIfNeeded();
+    await workshop.evaluate((image) => image.decode());
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await workshop.evaluate((image) => getComputedStyle(image).animationName), "none");
+    assert.equal(await page.locator(".workshop-copy").evaluate((copy) => getComputedStyle(copy).opacity), "1");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const parallaxBefore = await workshop.evaluate((image) => getComputedStyle(image).transform);
+    await page.mouse.wheel(0, 180);
+    await page.waitForFunction((before) => getComputedStyle(document.querySelector(".workshop-image")).transform !== before, parallaxBefore);
+    await page.screenshot({ path: join(evidence, "landing-workshop.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await workshop.scrollIntoViewIfNeeded();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.screenshot({ path: join(evidence, "landing-workshop-mobile.png") });
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByRole("link", { name: "Anmelden", exact: true }).click();
     await page.locator("#auth-form").waitFor();
     assert.equal(new URL(page.url()).pathname, "/login");
@@ -361,6 +377,84 @@ try {
       await ownerOne.locator(".topbar [data-reception]").waitFor();
       assert.equal(await ownerOne.locator(".topbar [data-reception]").innerText(), "Demo-Anruf");
     }
+    await ownerOne.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Permission denied", "NotAllowedError"); };
+    });
+    await ownerOne.locator(".topbar [data-reception]").click();
+    await ownerOne.locator('#demo-voice-status[data-state="error"]').waitFor();
+    assert.match(await ownerOne.locator("#demo-voice-status").innerText(), /Mikrofon/);
+    await ownerOne.screenshot({ path: join(evidence, "owner-browser-demo-permission.png") });
+    await ownerOne.locator("#close-modal").click();
+    await ownerOne.evaluate(() => {
+      const originalFetch = window.fetch.bind(window);
+      const OriginalSocket = window.WebSocket;
+      const originalMicrophone = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      const fixture = window.voiceFixture = { sentFrames: 0, nonzeroFrames: 0, ended: 0, receivedBytes: 0 };
+      window.fetch = async (url, options) => {
+        if (String(url).endsWith("/api/demo/voice"))
+          return Response.json({ id: "local-audio-fixture", websocketUrl: "wss://api.vapi.ai/fixture", sampleRate: 16000, maxDurationSeconds: 60 });
+        if (String(url).endsWith("/api/demo/voice/end")) {
+          fixture.ended++;
+          return Response.json({ ok: true });
+        }
+        return originalFetch(url, options);
+      };
+      navigator.mediaDevices.getUserMedia = async () => {
+        const context = new AudioContext({ sampleRate: 16000 });
+        await context.resume();
+        const destination = context.createMediaStreamDestination();
+        const oscillator = context.createOscillator();
+        oscillator.connect(destination);
+        oscillator.start();
+        fixture.context = context;
+        fixture.stream = destination.stream;
+        return destination.stream;
+      };
+      window.WebSocket = class {
+        static OPEN = 1;
+        readyState = 0;
+        bufferedAmount = 0;
+        constructor() {
+          fixture.socket = this;
+          setTimeout(() => {
+            this.readyState = 1;
+            this.onopen();
+            const pcm = new Int16Array(3200);
+            for (let i = 0; i < pcm.length; i++) pcm[i] = Math.sin(i * 440 * 2 * Math.PI / 16000) * 1500;
+            fixture.receivedBytes += pcm.byteLength;
+            this.onmessage({ data: pcm.buffer });
+          }, 50);
+        }
+        send(data) {
+          if (data instanceof ArrayBuffer) {
+            fixture.sentFrames++;
+            if (new Int16Array(data).some((sample) => sample !== 0)) fixture.nonzeroFrames++;
+          }
+        }
+        close() { this.readyState = 3; }
+      };
+      fixture.restore = async () => {
+        window.fetch = originalFetch;
+        window.WebSocket = OriginalSocket;
+        navigator.mediaDevices.getUserMedia = originalMicrophone;
+        await fixture.context.close();
+      };
+    });
+    await ownerOne.locator(".topbar [data-reception]").click();
+    await ownerOne.locator('#demo-voice-status[data-state="active"]').waitFor();
+    await ownerOne.waitForFunction(() => window.voiceFixture.nonzeroFrames > 0);
+    await ownerOne.screenshot({ path: join(evidence, "owner-browser-demo-active.png") });
+    await ownerOne.locator("#demo-voice-end").click();
+    await ownerOne.locator('#demo-voice-status[data-state="ended"]').waitFor();
+    const audio = await ownerOne.evaluate(async () => {
+      const f = window.voiceFixture;
+      const result = { sentAudio: f.nonzeroFrames > 0, receivedAudio: f.receivedBytes > 0, microphoneReleased: f.stream.getTracks().every((track) => track.readyState === "ended"), socketClosed: f.socket.readyState === 3, endedSessions: f.ended };
+      await f.restore();
+      return result;
+    });
+    assert.deepEqual(audio, { sentAudio: true, receivedAudio: true, microphoneReleased: true, socketClosed: true, endedSessions: 1 });
+    report.browserVoice = { mode: "synthetic microphone and local transport fixture; no live AI conversation", ...audio };
+    await ownerOne.locator("#close-modal").click();
     await ownerOne.goto(`${origin}/#whatsapp`);
     assert.equal(await ownerOne.locator('#whatsapp-recipient-form [name="phone"]').inputValue(), "+4915110000001");
     await ownerOne.locator('#whatsapp-recipient-form [name="phone"]').fill("+4915110000088");
@@ -385,6 +479,8 @@ try {
   });
   await step("saved callback", async () => {
     await ownerOne.locator("[data-reception]").first().click();
+    await ownerOne.locator("#modal details summary").click();
+    await ownerOne.locator("#demo-text-simulation").click();
     await ownerOne
       .locator('#reception-form [name="callerName"]')
       .fill("Controlled caller");

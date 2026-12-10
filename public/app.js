@@ -56,7 +56,7 @@ const adminPath = location.pathname === "/admin";
 const clerkInvitePath =
   location.pathname === "/accept-invitation" ||
   /[?&]__clerk_ticket=/.test(location.search);
-let clerkInviteView;
+let clerkInviteView, clerkSignInView;
 let calendarDate = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Europe/Berlin",
   }).format(new Date()),
@@ -239,7 +239,10 @@ function empty(t, d, i = "phone", a = "") {
   return `<div class="empty">${icon(i)}<h3>${t}</h3><p>${d}</p>${a}</div>`;
 }
 function renderAuth() {
-  const showSignIn = location.hash === "#auth";
+  const showSignIn = location.hash === "#auth" ||
+    (clerk && location.hash.startsWith("#/"));
+  if (showSignIn && clerkSignInView?.element.isConnected &&
+      clerkSignInView.signedIn === clerk?.isSignedIn) return;
   const landingBrand = brand.replace(
     '<img src="/icon.svg" alt="">',
     '<span class="landing-brand-mark" aria-hidden="true">b</span>',
@@ -266,6 +269,7 @@ function renderAuth() {
   if (clerk) {
     const mount = document.createElement("div");
     mount.id = "clerk-sign-in";
+    clerkSignInView = { element: mount, signedIn: clerk.isSignedIn };
     const box = $(".auth-box");
     box.prepend(mount);
     const operatorAccess = document.createElement("details");
@@ -305,6 +309,8 @@ function renderAuth() {
   $("#auth").scrollIntoView();
 }
 function renderAdminAuth() {
+  if (clerkSignInView?.element.isConnected &&
+      clerkSignInView.signedIn === clerk?.isSignedIn) return;
   if (!clerk) {
     $("#app").innerHTML =
       '<main class="invite-page" id="content"><section class="card auth-box"><h1>Betreiberzugang</h1><p>Die Anmeldung ist gerade nicht verfügbar.</p><a class="btn secondary" href="/">Zur Startseite</a></section></main>';
@@ -313,6 +319,7 @@ function renderAdminAuth() {
   $("#app").innerHTML =
     '<main class="invite-page" id="content"><section class="card auth-box"><span class="eyebrow">bürohelfer</span><h1>Betreiberzugang</h1><p>Melden Sie sich mit dem freigegebenen Betreiberkonto an.</p><div id="clerk-admin-sign-in"></div><a class="small muted" href="/">Zur Kundenseite</a></section></main>';
   const mount = $("#clerk-admin-sign-in");
+  clerkSignInView = { element: mount, signedIn: clerk.isSignedIn };
   if (clerk.isSignedIn) {
     mount.innerHTML =
       '<p class="notice amber">Dieses Konto hat keinen Betreiberzugang.</p><button class="btn secondary compact" id="clerk-admin-sign-out">Anderes Konto verwenden</button>';

@@ -10,6 +10,7 @@ const source = readFileSync(
 
 function ui(fetch = async () => Response.json({}), location = {}) {
   const nodes = new Map();
+  let createdNodes = 0;
   const node = (selector) => {
     if (!nodes.has(selector))
       nodes.set(selector, {
@@ -17,7 +18,10 @@ function ui(fetch = async () => Response.json({}), location = {}) {
         scrollIntoView() {},
         closest: (parent) => node(`${selector} ${parent}`),
         before() {},
-        append() {},
+        children: [],
+        isConnected: true,
+        append(...children) { this.children.push(...children); },
+        prepend(...children) { this.children.unshift(...children); },
         querySelector: (child) => node(`${selector} ${child}`),
         addEventListener(type, handler) {
           this[`on${type}`] = handler;
@@ -35,7 +39,7 @@ function ui(fetch = async () => Response.json({}), location = {}) {
     document: {
       querySelector: node,
       querySelectorAll: () => [],
-      createElement: () => ({ append() {}, before() {} }),
+      createElement: () => node(`created-${createdNodes++}`),
     },
     location: {
       hash: "#overview",
@@ -265,3 +269,37 @@ test("consuming the Clerk invitation ticket keeps mounted enrollment during pend
   assert.equal(run("mounts.length"), 1);
   assert.match(node("#clerk-invite-content").innerHTML, /clerk-invitation/);
 });
+
+test("Clerk verification routes mount sign-in after a page reload", async () => {
+  const { run } = ui(async () => Response.json({ user: null }), {
+    hash: "#/sign-in/verify-email-address",
+  });
+  run('globalThis.mounts = []; clerk = {isSignedIn:false, mountSignIn: (element) => mounts.push(element)}');
+  await run("init()");
+  await run("renderSession()");
+  assert.equal(run("mounts.length"), 1);
+});
+
+for (const pathname of ["/", "/admin"]) {
+  test(`Clerk sign-in at ${pathname} survives verification updates without remounting`, async () => {
+    const { run } = ui(async () => Response.json({ user: null }), { pathname, hash: "#auth" });
+    run('globalThis.mounts = []; clerk = {isSignedIn:false, mountSignIn: (element) => mounts.push(element)}');
+    await run("init()");
+    await run("renderSession()");
+    run('location.hash = "#/verify-email-address"');
+    await run("renderSession()");
+    assert.equal(run("mounts.length"), 1, "one mounted sign-in must survive repeated verification updates");
+    run('mounts[0].isConnected = false; location.hash = "#auth"');
+    await run("renderSession()");
+    assert.equal(run("mounts.length"), 2, "returning to sign-in mounts a replacement for removed content");
+  });
+
+  test(`Clerk sign-in at ${pathname} updates when switching accounts`, async () => {
+    const { run, node } = ui(async () => Response.json({ user: null }), { pathname, hash: "#auth" });
+    run('globalThis.mounts = []; clerk = {isSignedIn:true, signOut: async () => {clerk.isSignedIn = false;}, mountSignIn: (element) => mounts.push(element)}');
+    await run("init()");
+    await node(pathname === "/admin" ? "#clerk-admin-sign-out" : "#clerk-sign-out").onclick();
+    await run("renderSession()");
+    assert.equal(run("mounts.length"), 1);
+  });
+}

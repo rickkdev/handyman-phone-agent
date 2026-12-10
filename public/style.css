@@ -2416,6 +2416,7 @@ dialog::backdrop {
   place-items: center;
   padding: 24px;
 }
+.access-brand { margin-bottom: 24px; }
 .invite-page .auth-box {
   width: min(480px, 100%);
 }

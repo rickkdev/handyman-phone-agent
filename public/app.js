@@ -341,15 +341,16 @@ function renderLogin() {
   };
 }
 function renderAdminAuth() {
+  document.title = "Betreiberzugang · buerohelfer.ai";
   if (clerkSignInView?.element.isConnected &&
       clerkSignInView.signedIn === clerk?.isSignedIn) return;
   if (!clerk) {
     $("#app").innerHTML =
-      '<main class="invite-page" id="content"><section class="card auth-box"><h1>Betreiberzugang</h1><p>Die Anmeldung ist gerade nicht verfügbar.</p><a class="btn secondary" href="/">Zur Startseite</a></section></main>';
+      `<main class="invite-page" id="content"><section class="card auth-box"><header class="access-brand">${brand.replace("#overview", "/")}</header><h1>Betreiberzugang</h1><p>Die Anmeldung ist gerade nicht verfügbar.</p><a class="btn secondary" href="/">Zur Startseite</a></section></main>`;
     return;
   }
   $("#app").innerHTML =
-    '<main class="invite-page" id="content"><section class="card auth-box"><span class="eyebrow">buerohelfer.ai</span><h1>Betreiberzugang</h1><p>Melden Sie sich mit dem freigegebenen Betreiberkonto an.</p><div id="clerk-admin-sign-in"></div><a class="small muted" href="/">Zur Kundenseite</a></section></main>';
+    `<main class="invite-page" id="content"><section class="card auth-box"><header class="access-brand">${brand.replace("#overview", "/")}</header><h1>Betreiberzugang</h1><p>Melden Sie sich mit dem freigegebenen Betreiberkonto an.</p><div id="clerk-admin-sign-in"></div><a class="small muted" href="/">Zur Kundenseite</a></section></main>`;
   const mount = $("#clerk-admin-sign-in");
   clerkSignInView = { element: mount, signedIn: clerk.isSignedIn };
   if (clerk.isSignedIn) {
@@ -443,6 +444,7 @@ function operatorBusinessCard(business) {
   return `<section class="card operator-business" data-business-card="${esc(business.id)}"><div class="card-head"><div><h2>${esc(business.name)}</h2><p>${esc(business.phone)}</p></div><span class="tag ${business.status === "active" ? "green" : "amber"}">${esc(serviceLabel(business.status))}</span></div><div class="operator-checks"><span class="tag ${business.ownerVerified ? "green" : "amber"}">${business.ownerVerified ? "Inhaber geprüft" : "Inhaberprüfung offen"}</span><span class="tag ${business.profileApproved ? "green" : "grey"}">${business.profileApproved ? "Wissen freigegeben" : "Wissen noch nicht freigegeben"}</span><span class="tag grey">${business.whatsapp?.linked ? "WhatsApp verknüpft" : "WhatsApp offen"}</span><span class="tag grey">${business.whatsapp?.optedIn ? "Benachrichtigungen erlaubt" : "Benachrichtigungen nicht erlaubt"}</span></div><p class="small muted">${Number(usage.calls || 0)} Anrufe · ${Number(usage.minutes || 0).toFixed(1)} Minuten · ${esc(usageCostLabel(usage))}. Keine monatliche Anrufquote.</p><div class="actions"><button class="btn compact" data-open-business="${esc(business.id)}">Betrieb öffnen</button><button class="btn secondary compact" data-invite-business="${esc(business.id)}">Inhaber einladen</button>${business.ownerVerified ? "" : `<button class="btn secondary compact" data-verify-owner="${esc(business.id)}">Inhaberprüfung dokumentieren</button>`}<button class="btn secondary compact" data-lifecycle="active" data-business="${esc(business.id)}" ${business.status === "active" ? "disabled" : ""}>Aktivieren</button><button class="btn secondary compact" data-lifecycle="suspended" data-business="${esc(business.id)}" ${business.status === "suspended" ? "disabled" : ""}>Pausieren</button></div><details class="operator-number"><summary>KI-Zielnummer zuordnen${number?.number ? ` · ${esc(number.number)}` : ""}</summary><p class="small muted">Lokale Zuordnung. Anbieter-Verbindung separat prüfen. Diese Eingabe kauft keine Nummer und ändert keinen Anbieter-Webhook.</p><form data-number-form="${esc(business.id)}"><div class="form-grid"><label class="field">Vapi-Rufnummer-ID<input name="providerNumberId" required maxlength="150" value="${esc(number?.providerNumberId || "")}"></label><label class="field">KI-Zielnummer<input name="number" type="tel" required placeholder="+493012345678" value="${esc(number?.number || "")}"></label></div><button class="btn secondary compact" type="submit">Zuordnung speichern</button></form></details>${failures.length ? `<details class="operator-number"><summary>${failures.length} offene Zustellaufträge</summary>${failures.map((item) => `<div class="booking-row"><span class="tag amber">${esc(item.state)}</span><p>${esc(item.detail)}</p>${["failed", "undelivered", "blocked"].includes(item.state) ? `<button class="btn secondary compact" data-retry-delivery="${esc(item.id)}">Erneut prüfen</button>` : ""}${item.state === "uncertain" ? '<p class="small muted">Annahme unklar. Vor einem erneuten Versand im Anbieterprotokoll abgleichen.</p>' : ""}</div>`).join("")}</details>` : ""}</section>`;
 }
 function renderOperator() {
+  document.title = "Betreiberbereich · buerohelfer.ai";
   if (!operatorState || session?.user?.role !== "operator") return;
   const businesses = operatorState.businesses || [];
   $("#app").innerHTML =
@@ -609,6 +611,7 @@ function render() {
   if (session?.user?.role === "operator" && !selectedBusiness)
     return renderOperator();
   if (!state) return;
+  document.title = "Ihr Betrieb · buerohelfer.ai";
   const name =
     state.profile.draft.name || session.user.businessName || "Ihr Betrieb";
   const pending = state.callbacks.filter(

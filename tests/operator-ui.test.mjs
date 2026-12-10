@@ -14,6 +14,7 @@ function ui(fetch = async () => Response.json({}), location = {}) {
     if (!nodes.has(selector))
       nodes.set(selector, {
         classList: { add() {}, remove() {} },
+        scrollIntoView() {},
         closest: (parent) => node(`${selector} ${parent}`),
         before() {},
         append() {},
@@ -64,8 +65,20 @@ function ui(fetch = async () => Response.json({}), location = {}) {
   return { run, node };
 }
 
+test("landing page keeps its content and offers sign-in and Calendly without a login form", () => {
+  const { run, node } = ui(undefined, { hash: "" });
+  run('session = {user:null, enrollmentMode:"private"}; renderAuth()');
+  const html = node("#app").innerHTML;
+  assert.match(html, /href="#auth">Anmelden/);
+  assert.match(html, /href="https:\/\/calendly\.com\/mail-rick\/30min"[^>]*>Demo vereinbaren/);
+  assert.match(html, /Ein Anruf kommt/);
+  assert.match(html, /id="vorteile"/);
+  assert.match(html, /id="so-funktionierts"/);
+  assert.doesNotMatch(html, /id="auth-form"|Betrieb anfragen|docs\.google\.com\/forms/);
+});
+
 test("private access opens login without offering public registration", () => {
-  const { run, node } = ui();
+  const { run, node } = ui(undefined, { hash: "#auth" });
   run(
     'session = {user:null, enrollmentMode:"private"}; authMode = "register"; renderAuth()',
   );

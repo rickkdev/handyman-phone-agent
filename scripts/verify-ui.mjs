@@ -181,6 +181,12 @@ try {
     const health = await response.json();
     assert.equal(health.ok, true);
     await page.goto(origin);
+    assert.equal(await page.locator("#auth-form").count(), 0);
+    assert.equal(
+      await page.getByRole("link", { name: "Demo vereinbaren" }).getAttribute("href"),
+      "https://calendly.com/mail-rick/30min",
+    );
+    await page.getByRole("link", { name: "Anmelden", exact: true }).click();
     await page.locator("#auth-form").waitFor();
     assert.equal(await page.locator('[data-auth="register"]').count(), 0);
   });

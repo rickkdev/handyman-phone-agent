@@ -2123,7 +2123,7 @@ dialog::backdrop {
 }
 .flow-replay:hover { color: #594775; background: #f1ecf8; }
 .flow-replay span { font-size: 17px; }
-.bubble-stage { position: relative; height: 600px; }
+.bubble-stage { position: relative; height: 425px; }
 .incoming-call {
   position: absolute;
   z-index: 1;
@@ -2180,7 +2180,7 @@ dialog::backdrop {
 .whatsapp-card {
   position: absolute;
   width: 300px;
-  height: 570px;
+  height: 400px;
   top: 10px;
   left: calc(50% - 150px);
   padding: 6px;
@@ -2235,32 +2235,26 @@ dialog::backdrop {
   background: #fafafae8;
   backdrop-filter: blur(15px);
 }
-.wa-back, .wa-phone, .wa-video { color: #008b65; }
+.wa-back, .wa-phone { color: #008b65; }
 .wa-back svg { width: 18px; height: 25px; }
 .wa-avatar { display: grid; place-items: center; flex-shrink: 0; width: 31px; height: 31px; border-radius: 50%; color: #fff; background: #2b2541; font-family: Georgia, serif; font-size: 25px; }
 .wa-header > div { display: grid; gap: 2px; min-width: 0; }
 .wa-header strong { font-size: 12px; font-weight: 600; }
 .wa-header small { font-size: 8px; color: #828282; }
-.wa-video { margin-left: auto; }
-.wa-phone { margin-left: 6px; }
-.wa-phone svg, .wa-video svg { display: block; width: 18px; height: 18px; }
-.wa-video svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.wa-phone { margin-left: auto; }
+.wa-phone svg { display: block; width: 18px; height: 18px; }
 .wa-conversation { flex: 1; min-height: 0; padding: 14px 10px 10px; }
 .wa-day { display: block; width: fit-content; margin: 0 auto 12px; padding: 4px 10px; border-radius: 8px; background: #fffaf0d9; box-shadow: 0 1px 2px #00000008; color: #686966; font-size: 9px; font-weight: 500; }
-.wa-encryption { display: flex; align-items: center; gap: 5px; max-width: 220px; margin: 0 auto 19px; padding: 6px 8px; border-radius: 9px; background: #fff5c9d6; color: #8d7b4c; font-size: 8px; line-height: 1.4; text-align: center; }
-.wa-encryption svg { flex-shrink: 0; width: 12px; height: 12px; }
 .wa-message { position: relative; width: fit-content; max-width: 222px; padding: 9px 10px 5px; border-radius: 14px; box-shadow: 0 1px 1px #0000000d; font-size: 12px; line-height: 1.4; letter-spacing: -.12px; }
 .wa-incoming { margin-right: 22px; background: #fff; border-bottom-left-radius: 4px; }
-.wa-outgoing { margin: 10px 0 0 auto; max-width: 205px; background: #d9fdd3; border-bottom-right-radius: 4px; }
 .wa-message strong { font-size: 12px; font-weight: 600; }
 .wa-message p { margin: 7px 0; }
 .wa-time { display: flex; justify-content: flex-end; align-items: center; gap: 3px; margin-top: 3px; color: #7d827e; font-size: 8px; line-height: 12px; }
-.wa-read { width: 15px; height: 10px; fill: none; stroke: #53bdeb; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .wa-compose { display: flex; align-items: center; flex-shrink: 0; gap: 9px; padding: 9px 10px 5px; color: #008b65; background: #fafafae8; backdrop-filter: blur(15px); }
 .wa-plus svg { display: block; width: 20px; height: 20px; }
 .wa-input { display: flex; align-items: center; justify-content: space-between; flex: 1; min-width: 0; height: 29px; padding: 0 8px 0 10px; border: 1px solid #d5d5d5; border-radius: 18px; background: #ffffffc9; color: #b2b2b2; font-size: 11px; }
 .wa-input svg { width: 15px; height: 15px; color: #959595; }
-.wa-camera svg, .wa-mic svg { display: block; width: 20px; height: 20px; }
+.wa-mic svg { display: block; width: 20px; height: 20px; }
 .wa-compose svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .iphone-home { display: grid; place-items: center; flex-shrink: 0; height: 21px; padding-top: 7px; background: #fafafae8; }
 .iphone-home span { width: 96px; height: 4px; border-radius: 3px; background: #171717; }
@@ -2334,7 +2328,7 @@ dialog::backdrop {
     gap: 15px 20px;
   }
   .call-flow { margin-top: 24px; }
-  .bubble-stage { height: 665px; }
+  .bubble-stage { height: 490px; }
   .incoming-call { top: 0; left: 50%; transform: translateX(-50%) rotate(-4deg); width: max-content; }
   .call-flow-note { display: none; }
   .soap-bubble, .bubble-burst { top: 115px; }

@@ -2089,6 +2089,14 @@ dialog::backdrop {
 .incoming-call svg { width: 16px; height: 16px; }
 .incoming-call strong { display: block; font-size: 11px; font-weight: 500; }
 .incoming-call small { display: block; margin-top: 5px; font-size: 9px; color: #90879d; }
+.incoming-call.call-takeover {
+  left: auto;
+  right: -12px;
+  top: 300px;
+  transform: rotate(4deg);
+  animation: call-takeover 8s ease-in-out both;
+}
+.call-takeover img { width: 25px; height: 25px; }
 .call-flow-note { position: absolute; left: 0; right: 0; top: 539px; margin: 0; color: #797187; font-size: 11px; line-height: 1.7; text-align: center; }
 .soap-bubble, .bubble-burst {
   position: absolute;
@@ -2229,8 +2237,13 @@ dialog::backdrop {
   0%, 54% { opacity: 0; visibility: hidden; transform: scale(.95); }
   66%, 100% { opacity: 1; visibility: visible; transform: scale(1); }
 }
+@keyframes call-takeover {
+  0%, 10% { opacity: 0; visibility: hidden; transform: translateY(10px) rotate(4deg); }
+  20%, 46% { opacity: 1; visibility: visible; transform: translateY(0) rotate(4deg); }
+  54%, 100% { opacity: 0; visibility: hidden; transform: translateY(-8px) rotate(4deg); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .soap-bubble, .bubble-burst { display: none; }
+  .soap-bubble, .bubble-burst, .call-takeover { display: none; }
   .soap-wave i { animation: none; }
   .whatsapp-card { animation: none; opacity: 1; }
 }
@@ -2254,6 +2267,7 @@ dialog::backdrop {
     margin: 0 auto;
   }
   .incoming-call { left: 0; }
+  .incoming-call.call-takeover { right: 0; }
   .landing-how {
     gap: 55px;
   }

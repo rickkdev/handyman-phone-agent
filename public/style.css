@@ -821,7 +821,7 @@ dialog::backdrop {
 .landing-page .btn.secondary { border-color: #ded6e9; color: var(--landing-ink); background: transparent; border-radius: 30px; }
 .landing-page .btn:hover { background: #4a3b61; }
 .landing-page .btn.secondary:hover { color: var(--landing-ink); background: #f0eaf7; }
-.landing-page .btn:focus-visible, .flow-replay:focus-visible { outline: 2px solid #9680b0; outline-offset: 4px; }
+.landing-page .btn:focus-visible { outline: 2px solid #9680b0; outline-offset: 4px; }
 .privacy-note {
   font-size: 11px;
   color: var(--muted);
@@ -2109,20 +2109,6 @@ dialog::backdrop {
   width: min(800px, 100%);
   margin: 26px auto 0;
 }
-.flow-replay {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: 20px;
-  background: transparent;
-  color: #797187;
-  font-size: 10px;
-  cursor: pointer;
-}
-.flow-replay:hover { color: #594775; background: #f1ecf8; }
-.flow-replay span { font-size: 17px; }
 .bubble-stage { position: relative; height: 425px; }
 .incoming-call {
   position: absolute;
@@ -2245,11 +2231,15 @@ dialog::backdrop {
 .wa-phone svg { display: block; width: 18px; height: 18px; }
 .wa-conversation { flex: 1; min-height: 0; padding: 14px 10px 10px; }
 .wa-day { display: block; width: fit-content; margin: 0 auto 12px; padding: 4px 10px; border-radius: 8px; background: #fffaf0d9; box-shadow: 0 1px 2px #00000008; color: #686966; font-size: 9px; font-weight: 500; }
-.wa-message { position: relative; width: fit-content; max-width: 222px; padding: 9px 10px 5px; border-radius: 14px; box-shadow: 0 1px 1px #0000000d; font-size: 12px; line-height: 1.4; letter-spacing: -.12px; }
+.wa-message { position: relative; width: fit-content; max-width: 222px; padding: 9px 10px 5px; border-radius: 14px; box-shadow: 0 1px 1px #0000000d; font-size: 13px; line-height: 17px; font-weight: 400; letter-spacing: normal; }
 .wa-incoming { margin-right: 22px; background: #fff; border-bottom-left-radius: 4px; }
-.wa-message strong { font-size: 12px; font-weight: 600; }
-.wa-message p { margin: 7px 0; }
-.wa-time { display: flex; justify-content: flex-end; align-items: center; gap: 3px; margin-top: 3px; color: #7d827e; font-size: 8px; line-height: 12px; }
+.wa-message strong { font-size: inherit; font-weight: 600; }
+.wa-message p { margin: 0 0 8px; font: inherit; }
+.wa-message p:last-of-type { margin-bottom: 0; }
+.wa-message a { color: #007aff; text-decoration: underline; text-underline-offset: 2px; }
+.wa-message a:focus-visible { outline: 2px solid #007aff; outline-offset: 2px; }
+.wa-time-space { display: inline-block; width: 35px; }
+.wa-time { position: absolute; right: 8px; bottom: 5px; color: #8e8e93; font-size: 9px; font-weight: 400; line-height: 12px; letter-spacing: normal; }
 .wa-compose { display: flex; align-items: center; flex-shrink: 0; gap: 9px; padding: 9px 10px 5px; color: #008b65; background: #fafafae8; backdrop-filter: blur(15px); }
 .wa-plus svg { display: block; width: 20px; height: 20px; }
 .wa-input { display: flex; align-items: center; justify-content: space-between; flex: 1; min-width: 0; height: 29px; padding: 0 8px 0 10px; border: 1px solid #d5d5d5; border-radius: 18px; background: #ffffffc9; color: #b2b2b2; font-size: 11px; }
@@ -2271,9 +2261,9 @@ dialog::backdrop {
   56%, 100% { opacity: 0; transform: scale(1.65); }
 }
 @keyframes whatsapp-arrive {
-  0%, 54% { opacity: 0; transform: scale(.95); }
-  66%, 94% { opacity: 1; transform: scale(1); }
-  100% { opacity: 0; transform: scale(1); }
+  0%, 54% { opacity: 0; visibility: hidden; transform: scale(.95); }
+  66%, 94% { opacity: 1; visibility: visible; transform: scale(1); }
+  100% { opacity: 0; visibility: hidden; transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
   .soap-bubble, .bubble-burst { display: none; }

@@ -52,7 +52,15 @@ function ui(fetch = async () => Response.json({}), location = {}) {
         this.hash = value;
       },
     },
+    history: {
+      replaceState(_state, _unused, value) {
+        const url = new URL(value, "http://127.0.0.1");
+        context.location.pathname = url.pathname;
+        context.location.hash = url.hash;
+      },
+    },
     window: { addEventListener() {} },
+    URL,
     navigator: {},
     URLSearchParams,
     fetch,
@@ -73,7 +81,7 @@ test("landing page keeps its content and offers sign-in and Calendly without a l
   const { run, node } = ui(undefined, { hash: "" });
   run('session = {user:null, enrollmentMode:"private"}; renderAuth()');
   const html = node("#app").innerHTML;
-  assert.match(html, /href="#auth">Anmelden/);
+  assert.match(html, /href="\/login">Anmelden/);
   assert.match(html, /href="https:\/\/calendly\.com\/mail-rick\/30min"[^>]*>Demo vereinbaren/);
   assert.match(html, /Ein Anruf kommt/);
   assert.match(html, /id="vorteile"/);
@@ -82,7 +90,7 @@ test("landing page keeps its content and offers sign-in and Calendly without a l
 });
 
 test("private access opens login without offering public registration", () => {
-  const { run, node } = ui(undefined, { hash: "#auth" });
+  const { run, node } = ui(undefined, { pathname: "/login", hash: "" });
   run(
     'session = {user:null, enrollmentMode:"private"}; authMode = "register"; renderAuth()',
   );
@@ -92,6 +100,11 @@ test("private access opens login without offering public registration", () => {
     /data-auth="register"|name="businessName"/,
   );
   assert.match(node("#app").innerHTML, /Privater Zugang/);
+  assert.match(node("#app").innerHTML, /Willkommen zurück/);
+  assert.match(node("#app").innerHTML, /login-workshop.jpg/);
+  assert.match(node("#app").innerHTML, /Noch kein Kunde/);
+  assert.match(node("#app").innerHTML, /href="https:\/\/calendly\.com\/mail-rick\/30min"[^>]*>Demo vereinbaren/);
+  assert.doesNotMatch(node("#app").innerHTML, /landing-hero|landing-footer/);
 });
 
 test("operator business requests are scoped while authentication stays global", () => {
@@ -280,7 +293,7 @@ test("Clerk verification routes mount sign-in after a page reload", async () => 
   assert.equal(run("mounts.length"), 1);
 });
 
-for (const pathname of ["/", "/admin"]) {
+for (const pathname of ["/", "/login", "/admin"]) {
   test(`Clerk sign-in at ${pathname} survives verification updates without remounting`, async () => {
     const { run } = ui(async () => Response.json({ user: null }), { pathname, hash: "#auth" });
     run('globalThis.mounts = []; clerk = {isSignedIn:false, mountSignIn: (element) => mounts.push(element)}');
@@ -303,3 +316,23 @@ for (const pathname of ["/", "/admin"]) {
     assert.equal(run("mounts.length"), 1);
   });
 }
+
+
+test("legacy login links open the dedicated login route", () => {
+  const { run, node } = ui(undefined, { hash: "#auth" });
+  run('session = {user:null, enrollmentMode:"private"}; renderAuth()');
+  assert.equal(run("location.pathname"), "/login");
+  assert.equal(run("location.hash"), "");
+  assert.match(node("#app").innerHTML, /id="auth-form"/);
+  assert.doesNotMatch(node("#app").innerHTML, /landing-hero/);
+});
+
+
+test("an authenticated login visit opens the dashboard with a matching route", async () => {
+  const { run } = ui(undefined, { pathname: "/login", hash: "#/verify-email-address" });
+  run('session = {user:{role:"owner"}}; globalThis.refreshedPage = null; refresh = async () => { refreshedPage = page; }');
+  await run("renderSession()");
+  assert.equal(run("location.pathname"), "/");
+  assert.equal(run("location.hash"), "#overview");
+  assert.equal(run("refreshedPage"), "overview");
+});

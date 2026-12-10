@@ -188,6 +188,19 @@ try {
     );
     await page.getByRole("link", { name: "Anmelden", exact: true }).click();
     await page.locator("#auth-form").waitFor();
+    assert.equal(new URL(page.url()).pathname, "/login");
+    assert.equal(await page.getByRole("link", { name: "Demo vereinbaren" }).getAttribute("href"), "https://calendly.com/mail-rick/30min");
+    assert.equal(await page.locator(".landing-hero").count(), 0);
+    assert.equal(await page.evaluate(() => window.scrollY), 0);
+    await page.reload();
+    await page.locator("#auth-form").waitFor();
+    const image = page.locator(".login-visual > img");
+    await image.evaluate((img) => img.decode());
+    await page.screenshot({ path: join(evidence, "login-desktop.png"), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.screenshot({ path: join(evidence, "login-mobile.png"), fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 900 });
     assert.equal(await page.locator('[data-auth="register"]').count(), 0);
   });
   await step("private login", async () => {
@@ -195,6 +208,7 @@ try {
     await page.locator('#auth-form [name="password"]').fill(password);
     await page.locator('#auth-form button[type="submit"]').click();
     await page.locator("#create-business-form").waitFor();
+    assert.equal(new URL(page.url()).pathname, "/");
   });
   const businesses = [];
   await step("two businesses", async () => {

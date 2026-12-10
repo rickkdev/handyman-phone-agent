@@ -647,7 +647,6 @@ dialog::backdrop {
 }
 .landing-benefits,
 .landing-how,
-.landing-access,
 .landing-footer {
   width: min(1100px, calc(100% - 64px));
   margin: auto;
@@ -665,8 +664,7 @@ dialog::backdrop {
   font-size: 10px;
 }
 .landing-section-heading h2,
-.how-copy h2,
-.access-intro h2 {
+.how-copy h2 {
   font-family: inherit;
   font-size: clamp(30px, 3.2vw, 41px);
   font-weight: 500;
@@ -699,8 +697,7 @@ dialog::backdrop {
 }
 .benefit-card p,
 .how-copy > p,
-.how-steps p,
-.access-intro > p {
+.how-steps p {
   margin-bottom: 0;
   color: #797187;
   font-size: 12px;
@@ -750,40 +747,6 @@ dialog::backdrop {
 }
 .how-steps p {
   margin-top: 5px;
-}
-.landing-access {
-  display: grid;
-  grid-template-columns: 1fr 370px;
-  gap: 80px;
-  align-items: center;
-  padding: 48px 55px;
-  margin-bottom: 64px;
-  border: 1px solid #e9e4ef;
-  border-radius: 24px;
-  background: #f5f1fb;
-}
-.access-intro h2 {
-  margin-bottom: 13px;
-}
-.access-intro > p {
-  max-width: 400px;
-  margin-bottom: 12px;
-}
-.access-intro .small {
-  font-size: 10px;
-}
-.landing-access .auth-box {
-  width: 100%;
-  padding: 24px;
-  border: 1px solid #e9e4ef;
-  border-radius: 16px;
-  background: #fff;
-}
-.landing-access .auth-box .notice {
-  margin: 0 0 17px;
-}
-.landing-access .field {
-  margin-bottom: 15px;
 }
 .landing-footer {
   display: flex;
@@ -2266,11 +2229,6 @@ dialog::backdrop {
   .landing-how {
     gap: 55px;
   }
-  .landing-access {
-    grid-template-columns: 1fr 350px;
-    gap: 35px;
-    padding: 38px;
-  }
 }
 @media (max-width: 700px) {
   .landing-nav {
@@ -2280,7 +2238,6 @@ dialog::backdrop {
   .landing-hero-inner,
   .landing-benefits,
   .landing-how,
-  .landing-access,
   .landing-footer {
     width: min(100% - 38px, 520px);
   }
@@ -2337,15 +2294,6 @@ dialog::backdrop {
     grid-template-columns: 1fr;
     gap: 32px;
     padding: 50px 0 65px;
-  }
-  .landing-access {
-    grid-template-columns: 1fr;
-    gap: 25px;
-    padding: 25px 20px;
-    margin-bottom: 42px;
-  }
-  .landing-access .auth-box {
-    padding: 19px;
   }
   .landing-footer {
     flex-wrap: wrap;
@@ -2453,4 +2401,120 @@ dialog::backdrop {
   .operator-main {
     padding: 18px;
   }
+}
+
+.login-page {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 100svh;
+  background: #fafbf7;
+  padding: 16px;
+  gap: 16px;
+}
+.login-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 24px 36px;
+}
+.login-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.login-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  text-decoration: none;
+  color: var(--muted);
+}
+.login-back:hover { color: var(--green); }
+.login-back svg { width: 16px; }
+.login-content {
+  width: 100%;
+  max-width: 400px;
+  margin: auto;
+  padding: 40px 0 32px;
+}
+.login-content h1 {
+  font-size: clamp(30px, 3vw, 42px);
+  letter-spacing: -1.6px;
+  margin: 16px 0;
+}
+.login-intro {
+  color: var(--muted);
+  font-size: 15px;
+  margin-bottom: 30px;
+}
+.login-content .auth-box { width: 100%; max-width: none; }
+.login-content .notice {
+  display: inline-block;
+  background: #eaf0e3;
+  border: 0;
+  color: var(--green);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-bottom: 20px;
+}
+.login-content .field { margin-bottom: 20px; }
+.login-content input { min-height: 50px; background: #fff; }
+.login-content .btn[type="submit"] { width: 100%; min-height: 50px; justify-content: space-between; }
+.login-content .privacy-note { font-size: 12px; line-height: 1.65; margin-top: 16px; }
+.login-invitation {
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+  margin: 24px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.login-invitation p { margin-bottom: 12px; }
+.login-demo { display: inline-flex; align-items: center; gap: 8px; text-underline-offset: 4px; }
+.login-demo svg { width: 16px; height: 16px; }
+.login-invitation span { display: block; color: var(--muted); font-weight: 400; margin-top: 4px; }
+.login-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.login-footer svg { width: 16px; height: 16px; }
+.login-visual {
+  position: relative;
+  min-height: 720px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #283c2e;
+  color: #fffdf5;
+}
+.login-visual > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.login-visual::after {
+  content: "";
+  position: absolute;
+  inset: 40% 0 0;
+  background: linear-gradient(transparent, rgb(15 29 20 / 85%));
+}
+.login-visual-copy { position: absolute; z-index: 1; bottom: 0; padding: 44px; }
+.login-visual-kicker { font-size: 11px; font-weight: 600; letter-spacing: 1.4px; text-transform: uppercase; color: #e2eacb; }
+.login-visual-copy h2 { font-size: clamp(28px, 3vw, 40px); line-height: 1.15; font-weight: 500; letter-spacing: -1.2px; margin: 18px 0; }
+.login-visual-copy p { font-size: 14px; color: #e0e5d9; margin-bottom: 0; }
+@media (max-width: 1000px) {
+  .login-panel { padding: 20px; }
+  .login-header { align-items: flex-start; flex-direction: column; gap: 16px; }
+  .login-visual-copy { padding: 28px; }
+}
+@media (max-width: 700px) {
+  .login-page { display: block; padding: 0; }
+  .login-panel { min-height: 100svh; padding: 28px 24px; }
+  .login-header { flex-direction: row; align-items: center; gap: 12px; }
+  .login-header .brand { font-size: 21px; gap: 8px; }
+  .login-header .brand img { width: 30px; height: 30px; }
+  .login-back { font-size: 12px; }
+  .login-content { padding: 48px 0; }
+  .login-content h1 { font-size: 34px; }
+  .login-visual { display: none; }
 }

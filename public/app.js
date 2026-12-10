@@ -280,7 +280,7 @@ function renderLogin() {
         <footer class="login-footer">${icon("shield")} Persönlicher Zugang für Ihren Betrieb</footer>
       </section>
       <aside class="login-visual" aria-label="Sonnenbeschienene Werkstatt mit einem grünen Telefon">
-        <img src="/login-workshop.jpg" alt="" fetchpriority="high">
+        <img src="/login-workshop.png" alt="" fetchpriority="high">
         <div class="login-visual-copy"><span class="login-visual-kicker">Weniger Unterbrechung. Mehr Handwerk.</span><h2>Sie machen das Handwerk.<br>Wir machen den Empfang.</h2><p>Damit Sie sich auf das konzentrieren können,<br>was Sie am besten können.</p></div>
       </aside>
     </div>`;

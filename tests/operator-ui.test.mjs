@@ -104,7 +104,7 @@ test("private access opens login without offering public registration", () => {
   assert.match(node("#app").innerHTML, /name="email" type="email"/);
   assert.doesNotMatch(node("#app").innerHTML, /name="phone"/);
   assert.match(node("#app").innerHTML, /Willkommen zurück/);
-  assert.match(node("#app").innerHTML, /login-workshop.jpg/);
+  assert.match(node("#app").innerHTML, /login-workshop.png/);
   assert.match(node("#app").innerHTML, /Noch kein Kunde/);
   assert.match(node("#app").innerHTML, /href="https:\/\/calendly\.com\/mail-rick\/30min"[^>]*>Demo vereinbaren/);
   assert.doesNotMatch(node("#app").innerHTML, /landing-hero|landing-footer/);

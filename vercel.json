@@ -1,26 +1,22 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "npm run build:landing",
-  "outputDirectory": "dist-landing",
-  "cleanUrls": true,
-  "trailingSlash": false,
-  "redirects": [
-    { "source": "/login", "destination": "/", "permanent": false }
+  "buildCommand": "node scripts/build-vercel.mjs",
+  "outputDirectory": "dist-vercel",
+  "regions": [
+    "fra1"
   ],
-  "headers": [
+  "functions": {
+    "api/index.mjs": {
+      "maxDuration": 300,
+      "includeFiles": "{public,certs}/**"
+    }
+  },
+  "rewrites": [
     {
       "source": "/(.*)",
-      "headers": [
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" },
-        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'" }
-      ]
-    },
-    {
-      "source": "/404.html",
-      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+      "destination": "/api/index"
     }
-  ]
+  ],
+  "crons": []
 }

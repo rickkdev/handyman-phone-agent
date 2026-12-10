@@ -58,6 +58,8 @@ export async function startBrowserCall(
       "INSERT INTO call_metrics(call_id,approved_version,profile_snapshot) VALUES(?,?,?)",
     ).run(id, approvedVersion || null, JSON.stringify(approved));
   });
+  let stage = "provider_request";
+  let httpStatus = null;
   try {
     const response = await fetchImpl("https://api.vapi.ai/call", {
       method: "POST",
@@ -75,8 +77,21 @@ export async function startBrowserCall(
       signal: AbortSignal.timeout(20000),
       redirect: "error",
     });
-    if (!response.ok) throw new Error("Provider unavailable");
+    stage = "provider_response";
+    httpStatus = response.status;
+    if (!response.ok) {
+      if (response.status === 400) {
+        const error = await response.json().catch(() => null);
+        if (
+          typeof error?.message === "string" &&
+          /^Your Wallet Balance is -?\d+(?:\.\d+)?\. Please Purchase More Credits or Upgrade Your Plan Before Proceeding\.$/.test(error.message)
+        )
+          stage = "provider_balance";
+      }
+      throw new Error("Provider unavailable");
+    }
     const call = await response.json();
+    stage = "transport_validation";
     const providerId =
       typeof call.id === "string" && /^[a-f0-9-]{36}$/i.test(call.id)
         ? call.id
@@ -91,6 +106,7 @@ export async function startBrowserCall(
       url.port || url.username || url.password
     )
       throw new Error("Invalid browser transport");
+    stage = "session_persistence";
     db.prepare(
       "UPDATE calls SET provider_id=?,status='in_progress' WHERE id=? AND tenant_id=? AND status='connecting'",
     ).run(providerId, id, tenantId);
@@ -99,6 +115,11 @@ export async function startBrowserCall(
     db.prepare(
       "UPDATE calls SET status='failed' WHERE id=? AND tenant_id=? AND status='connecting'",
     ).run(id, tenantId);
+    db.prepare("INSERT INTO operation_events VALUES(?,?,?,?,?)").run(
+      randomUUID(), "browser_voice", "failed", JSON.stringify({ stage, httpStatus }), now(),
+    );
+    if (stage === "provider_balance")
+      fail(503, "Der Demo-Anruf ist derzeit nicht verfügbar, weil das Guthaben des Sprachdienstes aufgebraucht ist. Bitte kontaktieren Sie Ihren Betreiber.");
     fail(502, "Der Browser-Anruf konnte nicht verbunden werden. Bitte erneut versuchen.");
   }
 }

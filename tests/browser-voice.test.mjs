@@ -218,3 +218,40 @@ test("connecting browser calls reserve capacity before provider I/O", async (t) 
   const result = await first;
   assert.equal(app.db.prepare("SELECT status FROM calls WHERE id=?").get(result.id).status, "in_progress");
 });
+
+test("browser setup diagnostics identify the failed stage without retaining provider details", async (t) => {
+  for (const [voiceFetch, expectedDetail] of [
+    [async () => Response.json({ error: "private-vapi-fixture fixture-webhook-secret" }, { status: 400 }), { stage: "provider_response", httpStatus: 400 }],
+    [async () => new Response("private-vapi-fixture fixture-webhook-secret", { status: 400 }), { stage: "provider_response", httpStatus: 400 }],
+    [async () => { throw new Error("private-vapi-fixture fixture-webhook-secret"); }, { stage: "provider_request", httpStatus: null }],
+    [async () => Response.json({ id: randomUUID(), type: "vapi.websocketCall", transport: { websocketCallUrl: "wss://private-vapi-fixture.evil.invalid/fixture-webhook-secret" } }), { stage: "transport_validation", httpStatus: 200 }],
+  ]) {
+    const { app, owner } = await setup(t, {}, voiceFetch);
+    const north = await owner();
+    const result = await north.request("/api/demo/voice", "POST", {});
+    assert.equal(result.status, 502);
+    const event = app.db.prepare("SELECT kind,status,detail FROM operation_events WHERE kind='browser_voice'").get();
+    assert.ok(event, "failed browser setup must leave an operator diagnostic");
+    assert.equal(event.status, "failed");
+    assert.deepEqual(JSON.parse(event.detail), expectedDetail);
+    assert.ok(!JSON.stringify(event).includes("private-vapi-fixture"));
+    assert.ok(!JSON.stringify(event).includes("fixture-webhook-secret"));
+    assert.equal(app.db.prepare("SELECT COUNT(*) AS count FROM calls WHERE status IN ('connecting','in_progress')").get().count, 0);
+  }
+});
+
+test("browser demo explains exhausted provider credit without exposing the wallet balance", async (t) => {
+  const { app, owner } = await setup(t, {}, async () => Response.json({
+    message: "Your Wallet Balance is -0.69. Please Purchase More Credits or Upgrade Your Plan Before Proceeding.",
+    error: "Bad Request",
+    statusCode: 400,
+  }, { status: 400 }));
+  const north = await owner();
+  const result = await north.request("/api/demo/voice", "POST", {});
+  assert.equal(result.status, 503);
+  assert.equal(result.data.error, "Der Demo-Anruf ist derzeit nicht verfügbar, weil das Guthaben des Sprachdienstes aufgebraucht ist. Bitte kontaktieren Sie Ihren Betreiber.");
+  const event = app.db.prepare("SELECT detail FROM operation_events WHERE kind='browser_voice'").get();
+  assert.deepEqual(JSON.parse(event.detail), { stage: "provider_balance", httpStatus: 400 });
+  assert.ok(!JSON.stringify({ event, result }).includes("-0.69"));
+  assert.equal(app.db.prepare("SELECT COUNT(*) AS count FROM calls WHERE status IN ('connecting','in_progress')").get().count, 0);
+});

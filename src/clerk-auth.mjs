@@ -22,7 +22,7 @@ export async function clerkSessionFor(
   }
   if (typeof claims.sub !== "string") return null;
 
-  let business = db
+  let business = await db
     .prepare(
       `SELECT b.id,b.name,b.owner_phone,b.phone_verified,a.role
        FROM businesses b JOIN business_access a ON a.tenant_id=b.id
@@ -39,7 +39,7 @@ export async function clerkSessionFor(
     if (!email) return null;
     const normalizedEmail = email.trim().toLowerCase();
     if (adminEmail && normalizedEmail === adminEmail) {
-      const operator = db
+      const operator = await db
         .prepare(
           `SELECT b.id,b.name,b.owner_phone,b.phone_verified,a.role
            FROM businesses b JOIN business_access a ON a.tenant_id=b.id
@@ -59,7 +59,7 @@ export async function clerkSessionFor(
         },
       };
     }
-    const pending = db
+    const pending = await db
       .prepare(
         `SELECT b.id,b.name,b.owner_phone,b.phone_verified,a.role
          FROM businesses b JOIN business_access a ON a.tenant_id=b.id
@@ -67,10 +67,12 @@ export async function clerkSessionFor(
       )
       .get(normalizedEmail);
     if (!pending) return null;
-    db.prepare(
-      "UPDATE businesses SET clerk_user_id=? WHERE id=? AND clerk_user_id IS NULL",
-    ).run(claims.sub, pending.id);
-    business = db
+    await db
+      .prepare(
+        "UPDATE businesses SET clerk_user_id=? WHERE id=? AND clerk_user_id IS NULL",
+      )
+      .run(claims.sub, pending.id);
+    business = await db
       .prepare(
         `SELECT b.id,b.name,b.owner_phone,b.phone_verified,a.role
          FROM businesses b JOIN business_access a ON a.tenant_id=b.id

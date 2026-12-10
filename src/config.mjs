@@ -44,8 +44,9 @@ function integer(environment, name, fallback, min, max) {
 export function validateConfig(config) {
   if (config.production) {
     if (
-      !config.explicitDataDirectory ||
-      !isAbsolute(config.explicitDataDirectory)
+      !config.databaseUrl &&
+      (!config.explicitDataDirectory ||
+        !isAbsolute(config.explicitDataDirectory))
     )
       throw new Error(
         "Production requires an absolute APP_DATA_DIR on persistent storage.",
@@ -76,7 +77,10 @@ export function validateConfig(config) {
     throw new Error(
       "TRUSTED_PROXY_ADDRESSES must contain explicit IP addresses.",
     );
-  if (config.adminEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.adminEmail))
+  if (
+    config.adminEmail &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.adminEmail)
+  )
     throw new Error("ADMIN_EMAIL must be a valid email address.");
   if (Boolean(config.operatorPhone) !== Boolean(config.operatorPassword))
     throw new Error(
@@ -128,14 +132,14 @@ export function validateConfig(config) {
       throw new Error(
         "S3 backups require HTTPS origin, bucket, region and scoped credentials.",
       );
-  if (Boolean(config.clerkPublishableKey) !== Boolean(config.clerkSecretKey))
-    throw new Error("Set both CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY.");
-  if (
-    config.clerkPublishableKey &&
-    (!config.clerkPublishableKey.startsWith("pk_") ||
-      !config.clerkSecretKey.startsWith("sk_"))
-  )
-    throw new Error("Clerk keys must be valid publishable and secret keys.");
+    if (Boolean(config.clerkPublishableKey) !== Boolean(config.clerkSecretKey))
+      throw new Error("Set both CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY.");
+    if (
+      config.clerkPublishableKey &&
+      (!config.clerkPublishableKey.startsWith("pk_") ||
+        !config.clerkSecretKey.startsWith("sk_"))
+    )
+      throw new Error("Clerk keys must be valid publishable and secret keys.");
   }
   return config;
 }
@@ -152,9 +156,15 @@ export function loadConfig(environment = process.env) {
   ];
   const config = validateConfig({
     production,
+    serverless: environment.VERCEL === "1",
+    deploymentOrigin: environment.VERCEL_URL ? `https://${environment.VERCEL_URL}` : "",
+    databaseUrl: environment.DATABASE_URL || "",
+    cronSecret: environment.CRON_SECRET || "",
+    supabaseUrl: environment.SUPABASE_URL || "",
+    supabaseServiceRoleKey: environment.SUPABASE_SERVICE_ROLE_KEY || "",
     explicitDataDirectory: environment.APP_DATA_DIR || "",
     dataDir,
-    databasePath: resolve(dataDir, "app.sqlite"),
+    databasePath: environment.DATABASE_URL || resolve(dataDir, "app.sqlite"),
     host: environment.HOST || (production ? "0.0.0.0" : "127.0.0.1"),
     port: integer(environment, "PORT", 8791, 0, 65535),
     credentials: loadCredentials(
@@ -173,7 +183,12 @@ export function loadConfig(environment = process.env) {
     clerkPublishableKey: environment.CLERK_PUBLISHABLE_KEY || "",
     clerkSecretKey: environment.CLERK_SECRET_KEY || "",
     clerkFrontendOrigin: environment.CLERK_PUBLISHABLE_KEY
-      ? `https://${Buffer.from(environment.CLERK_PUBLISHABLE_KEY.split("_")[2] || "", "base64").toString("utf8").replace(/\$$/, "")}`
+      ? `https://${Buffer.from(
+          environment.CLERK_PUBLISHABLE_KEY.split("_")[2] || "",
+          "base64",
+        )
+          .toString("utf8")
+          .replace(/\$$/, "")}`
       : "",
     privateEnrollment: true,
     enforceLifecycle: true,
@@ -237,6 +252,17 @@ export function loadConfig(environment = process.env) {
         }
       : null,
   });
+  if (config.serverless) {
+    if (!config.databaseUrl || config.cronSecret.length < 32)
+      throw new Error(
+        "Serverless execution requires DATABASE_URL and CRON_SECRET of at least 32 characters.",
+      );
+    if (config.backupsEnabled)
+      throw new Error(
+        "Use managed PostgreSQL backups for serverless execution.",
+      );
+    return config;
+  }
   mkdirSync(dataDir, { recursive: true });
   const secretPath = resolve(dataDir, "webhook-secret");
   if (!config.webhookSecret && !existsSync(secretPath))

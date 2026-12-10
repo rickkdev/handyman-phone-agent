@@ -5,9 +5,9 @@ import test from "node:test";
 import { createApp } from "../src/server.mjs";
 
 async function site(t, publicOrigin = "https://buerohelfer.ai") {
-  const app = createApp({ databasePath: ":memory:", port: 0, credentials: {}, publicOrigin,
+  const app = (await createApp({ databasePath: ":memory:", port: 0, credentials: {}, publicOrigin,
     adminEmail: "operator@example.invalid", operatorPhone: "+4915110000000", operatorPassword: "fixture-public-site-password",
-    privateEnrollment: true, enforceLifecycle: true, voiceEnabled: false, deliveryEnabled: false });
+    privateEnrollment: true, enforceLifecycle: true, voiceEnabled: false, deliveryEnabled: false }));
   const origin = await app.listen();
   t.after(() => app.close());
   return (path, options) => fetch(origin + path, options);
@@ -93,7 +93,7 @@ test("share image and browser icons are available with declared dimensions and M
   assert.equal((await manifest.json()).name, "buerohelfer.ai");
 });
 
-test("Vercel build contains only public static files with working local assets and legal links", async () => {
+test("standalone landing export retains public assets and legal links", async () => {
   execFileSync(process.execPath, ["scripts/build-landing.mjs"]);
   const files = await readdir("dist-landing");
   assert.doesNotMatch(files.join(" "), /app\.js|ui\.js|landing\.js|login|admin|\.env|sqlite|hero-options|logo-options/);
@@ -121,8 +121,5 @@ test("Vercel build contains only public static files with working local assets a
   const notFound = await readFile("dist-landing/404.html", "utf8");
   assert.match(notFound, /noindex, nofollow/);
   assert.match(notFound, /Seite nicht gefunden/);
-  const vercel = JSON.parse(await readFile("vercel.json", "utf8"));
-  assert.equal(vercel.outputDirectory, "dist-landing");
-  assert.equal(vercel.cleanUrls, true);
-  assert.ok(vercel.redirects.some((route) => route.source === "/login" && route.destination === "/"));
+
 });

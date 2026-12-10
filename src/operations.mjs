@@ -50,17 +50,17 @@ async function removeTemporary(directory, files) {
   await rmdir(directory);
 }
 
-function inspectDatabase(path) {
+async function inspectDatabase(path) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    const checks = db.prepare("PRAGMA integrity_check").all();
+    const checks = await db.prepare("PRAGMA integrity_check").all();
     if (
       checks.length !== 1 ||
       Object.values(checks[0])[0] !== "ok" ||
-      db.prepare("PRAGMA foreign_key_check").all().length
+      (await db.prepare("PRAGMA foreign_key_check").all()).length
     )
       throw new Error("Database integrity check failed.");
-    return db.prepare("PRAGMA user_version").get().user_version;
+    return (await db.prepare("PRAGMA user_version").get()).user_version;
   } finally {
     db.close();
   }
@@ -84,7 +84,7 @@ export async function createEncryptedBackup({
   const db = new DatabaseSync(databasePath, { readOnly: true });
   try {
     await backup(db, snapshot);
-    inspectDatabase(snapshot);
+    await inspectDatabase(snapshot);
     const nonce = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", secret, nonce);
     cipher.setAAD(magic);
@@ -165,7 +165,7 @@ export async function restoreEncryptedBackup({
       decipher,
       createWriteStream(snapshot, { flags: "wx", mode: 0o600 }),
     );
-    const schemaVersion = inspectDatabase(snapshot);
+    const schemaVersion = await inspectDatabase(snapshot);
     const handle = await open(snapshot, "r+");
     try {
       await handle.sync();
@@ -280,13 +280,75 @@ function backupState(config) {
   }
 }
 
-export function operationsStatus(db, config) {
+export async function operationsStatus(db, config) {
+  if (db.dialect === "postgres") {
+    let database;
+    try {
+      database = await db.health();
+    } catch {
+      database = { ok: false };
+    }
+    const maintenance = await db
+      .prepare(
+        "SELECT last_started_at,last_finished_at,last_result FROM job_leases WHERE name='maintenance'",
+      )
+      .get();
+    const backup = await db
+      .prepare(
+        "SELECT last_finished_at,last_result FROM job_leases WHERE name='backup'",
+      )
+      .get();
+    let backupResult;
+    try {
+      backupResult = JSON.parse(backup?.last_result || "null");
+    } catch {
+      backupResult = null;
+    }
+    return {
+      database,
+      storage: { checked: false, managed: true },
+      backup: {
+        enabled: Boolean(
+          config.supabaseUrl &&
+          config.supabaseServiceRoleKey &&
+          config.backupEncryptionKey,
+        ),
+        managed: false,
+        sameProvider: true,
+        failed: backupResult?.failed === true,
+        lastSuccessAt: backupResult?.uploaded ? backup?.last_finished_at : null,
+        ageSeconds: backupResult?.uploaded
+          ? Math.floor(
+              (Date.now() - Date.parse(backup.last_finished_at)) / 1000,
+            )
+          : null,
+        stale:
+          !backupResult?.uploaded ||
+          Date.now() - Date.parse(backup.last_finished_at) > 7200000,
+        offHostConfigured: Boolean(
+          config.supabaseUrl && config.supabaseServiceRoleKey,
+        ),
+        offHostStale:
+          !backupResult?.uploaded ||
+          Date.now() - Date.parse(backup.last_finished_at) > 7200000,
+        verification: backupResult?.verified
+          ? "encrypted_upload_download_verified"
+          : "not_verified",
+      },
+      maintenance: maintenance || null,
+      outbox: await db
+        .prepare("SELECT state,COUNT(*) AS count FROM outbox GROUP BY state")
+        .all(),
+    };
+  }
+
   let database;
   try {
-    db.prepare("SELECT 1").get();
+    await db.prepare("SELECT 1").get();
     database = {
       ok: true,
-      schemaVersion: db.prepare("PRAGMA user_version").get().user_version,
+      schemaVersion: (await db.prepare("PRAGMA user_version").get())
+        .user_version,
     };
   } catch {
     database = { ok: false };
@@ -323,17 +385,17 @@ export function operationsStatus(db, config) {
       ageSeconds,
       stale: Boolean(
         config.backupsEnabled &&
-          (ageSeconds === null ||
-            ageSeconds * 1000 > config.backupIntervalMs * 2),
+        (ageSeconds === null ||
+          ageSeconds * 1000 > config.backupIntervalMs * 2),
       ),
       offHostStale: Boolean(
         config.backupUpload &&
-          (!state.lastUploadAt ||
-            Date.now() - Date.parse(state.lastUploadAt) >
-              config.backupIntervalMs * 2),
+        (!state.lastUploadAt ||
+          Date.now() - Date.parse(state.lastUploadAt) >
+            config.backupIntervalMs * 2),
       ),
     },
-    outbox: db
+    outbox: await db
       .prepare("SELECT state,COUNT(*) AS count FROM outbox GROUP BY state")
       .all(),
   };

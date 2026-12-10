@@ -11,26 +11,26 @@ import {
   getProfile,
 } from "./domain.mjs";
 
-export function audit(db, actor, tenantId, action, detail = "") {
-  db.prepare("INSERT INTO operator_audit VALUES(?,?,?,?,?,?)").run(
-    randomUUID(),
-    actor,
-    tenantId,
-    action,
-    detail.slice(0, 1000),
-    now(),
-  );
+export async function audit(db, actor, tenantId, action, detail = "") {
+  await db
+    .prepare("INSERT INTO operator_audit VALUES(?,?,?,?,?,?)")
+    .run(randomUUID(), actor, tenantId, action, detail.slice(0, 1000), now());
 }
 
-export function bootstrapOperator(db, config) {
-  const operator = db
+export async function bootstrapOperator(db, config) {
+  const operator = await db
     .prepare("SELECT tenant_id FROM business_access WHERE role='operator'")
     .get();
   if (operator) {
     if (config.adminEmail)
-      db.prepare("UPDATE businesses SET owner_email=? WHERE id=?").run(config.adminEmail, operator.tenant_id);
-    const account = db.prepare("SELECT owner_email FROM businesses WHERE id=?").get(operator.tenant_id);
-    if (!account.owner_email) throw new Error("Set ADMIN_EMAIL for operator email login.");
+      await db
+        .prepare("UPDATE businesses SET owner_email=? WHERE id=?")
+        .run(config.adminEmail, operator.tenant_id);
+    const account = await db
+      .prepare("SELECT owner_email FROM businesses WHERE id=?")
+      .get(operator.tenant_id);
+    if (!account.owner_email)
+      throw new Error("Set ADMIN_EMAIL for operator email login.");
     return;
   }
   if (!config.operatorPhone || !config.operatorPassword) {
@@ -41,31 +41,36 @@ export function bootstrapOperator(db, config) {
     return;
   }
   if (
-    db
+    await db
       .prepare("SELECT id FROM businesses WHERE owner_phone=?")
       .get(phone(config.operatorPhone))
   )
     throw new Error(
       "Operator phone is already an owner account. Use a separate operator identity.",
     );
-  if (!config.adminEmail) throw new Error("Set ADMIN_EMAIL for operator email login.");
-  const result = register(db, {
+  if (!config.adminEmail)
+    throw new Error("Set ADMIN_EMAIL for operator email login.");
+  const result = await register(db, {
     businessName: "Werkannahme Betrieb",
     email: config.adminEmail,
     phone: config.operatorPhone,
     password: config.operatorPassword,
   });
-  transaction(db, () => {
-    db.prepare(
-      "UPDATE business_access SET role='operator',owner_verified=1 WHERE tenant_id=?",
-    ).run(result.user.id);
-    db.prepare("DELETE FROM sessions WHERE tenant_id=?").run(result.user.id);
-    audit(db, result.user.id, null, "operator_bootstrap");
+  await transaction(db, async () => {
+    await db
+      .prepare(
+        "UPDATE business_access SET role='operator',owner_verified=1 WHERE tenant_id=?",
+      )
+      .run(result.user.id);
+    await db
+      .prepare("DELETE FROM sessions WHERE tenant_id=?")
+      .run(result.user.id);
+    await audit(db, result.user.id, null, "operator_bootstrap");
   });
 }
 
-export function ownerBusiness(db, id) {
-  const row = db
+export async function ownerBusiness(db, id) {
+  const row = await db
     .prepare(
       `SELECT b.*,a.status,a.owner_verified FROM businesses b
     JOIN business_access a ON a.tenant_id=b.id WHERE b.id=? AND a.role='owner'`,
@@ -75,20 +80,17 @@ export function ownerBusiness(db, id) {
   return row;
 }
 
-export function inviteOwner(db, config, actor, tenantId) {
-  ownerBusiness(db, tenantId);
+export async function inviteOwner(db, config, actor, tenantId) {
+  await ownerBusiness(db, tenantId);
   const token = randomBytes(32).toString("hex");
   const expiresAt = Date.now() + 24 * 3600000;
-  transaction(db, () => {
-    db.prepare("DELETE FROM invitations WHERE tenant_id=?").run(tenantId);
-    db.prepare("DELETE FROM sessions WHERE tenant_id=?").run(tenantId);
-    db.prepare("INSERT INTO invitations VALUES(?,?,?,NULL,?)").run(
-      hash(token),
-      tenantId,
-      expiresAt,
-      now(),
-    );
-    audit(
+  await transaction(db, async () => {
+    await db.prepare("DELETE FROM invitations WHERE tenant_id=?").run(tenantId);
+    await db.prepare("DELETE FROM sessions WHERE tenant_id=?").run(tenantId);
+    await db
+      .prepare("INSERT INTO invitations VALUES(?,?,?,NULL,?)")
+      .run(hash(token), tenantId, expiresAt, now());
+    await audit(
       db,
       actor,
       tenantId,
@@ -103,7 +105,7 @@ export function inviteOwner(db, config, actor, tenantId) {
   };
 }
 
-export function provisionBusiness(db, config, actor, input) {
+export async function provisionBusiness(db, config, actor, input) {
   const name = text(input.businessName, "Betriebsname", 180);
   const ownerPhone = phone(input.phone);
   const ownerEmail = text(input.email, "E-Mail-Adresse", 254).toLowerCase();
@@ -111,33 +113,39 @@ export function provisionBusiness(db, config, actor, input) {
     fail(400, "Bitte eine gültige E-Mail-Adresse eingeben.");
   const id = randomUUID();
   const digest = passwordHash(randomBytes(32).toString("hex"));
-  transaction(db, () => {
+  await transaction(db, async () => {
     if (
-      db
-        .prepare("SELECT id FROM businesses WHERE owner_phone=? UNION SELECT tenant_id FROM whatsapp_recipients WHERE phone=?")
+      await db
+        .prepare(
+          "SELECT id FROM businesses WHERE owner_phone=? UNION SELECT tenant_id FROM whatsapp_recipients WHERE phone=?",
+        )
         .get(ownerPhone, ownerPhone)
     )
       fail(409, "Diese Inhabernummer hat bereits ein Konto.");
     if (
-      db
+      await db
         .prepare("SELECT id FROM businesses WHERE owner_email=?")
         .get(ownerEmail)
     )
       fail(409, "Diese E-Mail-Adresse ist bereits einem Betrieb zugeordnet.");
-    db.prepare(
-      "INSERT INTO businesses(id,name,owner_phone,password_hash,created_at,owner_email) VALUES(?,?,?,?,?,?)",
-    ).run(id, name, ownerPhone, digest, now(), ownerEmail);
-    db.prepare(
-      "INSERT INTO profiles(tenant_id,draft,updated_at) VALUES(?,?,?)",
-    ).run(
-      id,
-      JSON.stringify(emptyProfile({ name, owner_phone: ownerPhone })),
-      now(),
-    );
-    db.prepare(
-      "INSERT INTO business_access(tenant_id,owner_verified,updated_at) VALUES(?,?,?)",
-    ).run(id, input.ownerVerified === true ? 1 : 0, now());
-    audit(
+    await db
+      .prepare(
+        "INSERT INTO businesses(id,name,owner_phone,password_hash,created_at,owner_email) VALUES(?,?,?,?,?,?)",
+      )
+      .run(id, name, ownerPhone, digest, now(), ownerEmail);
+    await db
+      .prepare("INSERT INTO profiles(tenant_id,draft,updated_at) VALUES(?,?,?)")
+      .run(
+        id,
+        JSON.stringify(emptyProfile({ name, owner_phone: ownerPhone })),
+        now(),
+      );
+    await db
+      .prepare(
+        "INSERT INTO business_access(tenant_id,owner_verified,updated_at) VALUES(?,?,?)",
+      )
+      .run(id, input.ownerVerified === true ? 1 : 0, now());
+    await audit(
       db,
       actor,
       id,
@@ -148,34 +156,40 @@ export function provisionBusiness(db, config, actor, input) {
     );
   });
   return {
-    business: { id, name, phone: ownerPhone, email: ownerEmail, status: "setup" },
-    invite: config.clerkSecretKey ? null : inviteOwner(db, config, actor, id),
+    business: {
+      id,
+      name,
+      phone: ownerPhone,
+      email: ownerEmail,
+      status: "setup",
+    },
+    invite: config.clerkSecretKey
+      ? null
+      : await inviteOwner(db, config, actor, id),
   };
 }
 
-export function acceptInvite(db, input) {
+export async function acceptInvite(db, input) {
   if (typeof input.token !== "string" || !/^[a-f0-9]{64}$/.test(input.token))
     fail(403, "Die Einladung ist ungültig oder abgelaufen.");
   const digest = passwordHash(input.password);
-  return transaction(db, () => {
-    const invite = db
+  return await transaction(db, async () => {
+    const invite = await db
       .prepare(
         "SELECT * FROM invitations WHERE token_hash=? AND used_at IS NULL AND expires_at>?",
       )
       .get(hash(input.token), Date.now());
     if (!invite) fail(403, "Die Einladung ist ungültig oder abgelaufen.");
-    const business = ownerBusiness(db, invite.tenant_id);
-    db.prepare("UPDATE invitations SET used_at=? WHERE token_hash=?").run(
-      now(),
-      invite.token_hash,
-    );
-    db.prepare("UPDATE businesses SET password_hash=? WHERE id=?").run(
-      digest,
-      business.id,
-    );
-    db.prepare("DELETE FROM sessions WHERE tenant_id=?").run(business.id);
+    const business = await ownerBusiness(db, invite.tenant_id);
+    await db
+      .prepare("UPDATE invitations SET used_at=? WHERE token_hash=?")
+      .run(now(), invite.token_hash);
+    await db
+      .prepare("UPDATE businesses SET password_hash=? WHERE id=?")
+      .run(digest, business.id);
+    await db.prepare("DELETE FROM sessions WHERE tenant_id=?").run(business.id);
     return {
-      ...createSession(db, business.id),
+      ...(await createSession(db, business.id)),
       user: {
         id: business.id,
         businessName: business.name,
@@ -187,33 +201,47 @@ export function acceptInvite(db, input) {
   });
 }
 
-export function changeBusiness(db, actor, tenantId, input) {
-  const business = ownerBusiness(db, tenantId);
+export async function changeBusiness(db, actor, tenantId, input) {
+  const business = await ownerBusiness(db, tenantId);
   const note = text(input.note || "", "Notiz", 1000, true);
-  return transaction(db, () => {
+  return await transaction(db, async () => {
     if (input.ownerEmail !== undefined) {
-      const ownerEmail = text(input.ownerEmail, "E-Mail-Adresse", 254).toLowerCase();
+      const ownerEmail = text(
+        input.ownerEmail,
+        "E-Mail-Adresse",
+        254,
+      ).toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail))
         fail(400, "Bitte eine gültige E-Mail-Adresse eingeben.");
       if (business.clerk_user_id && ownerEmail !== business.owner_email)
-        fail(409, "Die E-Mail-Adresse eines verbundenen Clerk-Kontos kann hier nicht geändert werden.");
-      const existing = db.prepare("SELECT id FROM businesses WHERE owner_email=? AND id<>?").get(ownerEmail, tenantId);
-      if (existing) fail(409, "Diese E-Mail-Adresse ist bereits einem Betrieb zugeordnet.");
-      db.prepare("UPDATE businesses SET owner_email=? WHERE id=?").run(ownerEmail, tenantId);
-      audit(db, actor, tenantId, "owner_email_updated", ownerEmail);
+        fail(
+          409,
+          "Die E-Mail-Adresse eines verbundenen Clerk-Kontos kann hier nicht geändert werden.",
+        );
+      const existing = await db
+        .prepare("SELECT id FROM businesses WHERE owner_email=? AND id<>?")
+        .get(ownerEmail, tenantId);
+      if (existing)
+        fail(409, "Diese E-Mail-Adresse ist bereits einem Betrieb zugeordnet.");
+      await db
+        .prepare("UPDATE businesses SET owner_email=? WHERE id=?")
+        .run(ownerEmail, tenantId);
+      await audit(db, actor, tenantId, "owner_email_updated", ownerEmail);
     }
     if (input.ownerVerified !== undefined) {
       if (typeof input.ownerVerified !== "boolean")
         fail(400, "Inhaberprüfung muss bestätigt oder widerrufen werden.");
-      db.prepare(
-        "UPDATE business_access SET owner_verified=?,status=CASE WHEN ?=0 THEN 'suspended' ELSE status END,updated_at=? WHERE tenant_id=?",
-      ).run(
-        input.ownerVerified ? 1 : 0,
-        input.ownerVerified ? 1 : 0,
-        now(),
-        tenantId,
-      );
-      audit(
+      await db
+        .prepare(
+          "UPDATE business_access SET owner_verified=?,status=CASE WHEN ?=0 THEN 'suspended' ELSE status END,updated_at=? WHERE tenant_id=?",
+        )
+        .run(
+          input.ownerVerified ? 1 : 0,
+          input.ownerVerified ? 1 : 0,
+          now(),
+          tenantId,
+        );
+      await audit(
         db,
         actor,
         tenantId,
@@ -225,47 +253,49 @@ export function changeBusiness(db, actor, tenantId, input) {
       if (!["setup", "active", "suspended"].includes(input.status))
         fail(400, "Unbekannter Betriebsstatus.");
       if (input.status === "active") {
-        const owner = ownerBusiness(db, tenantId);
+        const owner = await ownerBusiness(db, tenantId);
         if (!owner.owner_verified)
           fail(
             409,
             "Bitte zuerst die Identität des Inhabers unabhängig prüfen.",
           );
-        if (!getProfile(db, tenantId).approved)
+        if (!(await getProfile(db, tenantId)).approved)
           fail(409, "Bitte zuerst das Betriebsprofil freigeben.");
         if (
-          !db
+          !(await db
             .prepare("SELECT 1 FROM number_assignments WHERE tenant_id=?")
-            .get(tenantId)
+            .get(tenantId))
         )
           fail(409, "Bitte zuerst eine eigene Zielnummer zuordnen.");
       }
-      db.prepare(
-        "UPDATE business_access SET status=?,updated_at=? WHERE tenant_id=?",
-      ).run(input.status, now(), tenantId);
-      audit(db, actor, tenantId, `business_${input.status}`, note);
+      await db
+        .prepare(
+          "UPDATE business_access SET status=?,updated_at=? WHERE tenant_id=?",
+        )
+        .run(input.status, now(), tenantId);
+      await audit(db, actor, tenantId, `business_${input.status}`, note);
     }
     return { ok: true };
   });
 }
 
-export function assignNumber(db, actor, tenantId, input) {
-  ownerBusiness(db, tenantId);
+export async function assignNumber(db, actor, tenantId, input) {
+  await ownerBusiness(db, tenantId);
   const providerId = text(
     input.providerNumberId,
     "Anbieter-Rufnummern-ID",
     150,
   );
   const number = phone(input.number);
-  return transaction(db, () => {
-    const conflict = db
+  return await transaction(db, async () => {
+    const conflict = await db
       .prepare(
         "SELECT tenant_id FROM number_assignments WHERE provider_number_id=? OR number=?",
       )
       .all(providerId, number);
     if (conflict.some((row) => row.tenant_id !== tenantId))
       fail(409, "Die Zielnummer gehört bereits zu einem anderen Betrieb.");
-    const active = db
+    const active = await db
       .prepare("SELECT 1 FROM calls WHERE tenant_id=? AND status='in_progress'")
       .get(tenantId);
     if (active)
@@ -273,15 +303,13 @@ export function assignNumber(db, actor, tenantId, input) {
         409,
         "Während eines laufenden Anrufs kann die Zuordnung nicht geändert werden.",
       );
-    db.prepare("DELETE FROM number_assignments WHERE tenant_id=?").run(
-      tenantId,
-    );
-    db.prepare("INSERT INTO number_assignments VALUES(?,?,?)").run(
-      providerId,
-      number,
-      tenantId,
-    );
-    audit(
+    await db
+      .prepare("DELETE FROM number_assignments WHERE tenant_id=?")
+      .run(tenantId);
+    await db
+      .prepare("INSERT INTO number_assignments VALUES(?,?,?)")
+      .run(providerId, number, tenantId);
+    await audit(
       db,
       actor,
       tenantId,
@@ -292,8 +320,8 @@ export function assignNumber(db, actor, tenantId, input) {
   });
 }
 
-export function usageFor(db, tenantId) {
-  const usage = db
+export async function usageFor(db, tenantId) {
+  const usage = await db
     .prepare(
       `SELECT COUNT(*) AS calls,COALESCE(SUM(m.duration_seconds),0)/60.0 AS minutes,
     SUM(m.cost) AS cost,SUM(CASE WHEN m.cost IS NULL THEN 1 ELSE 0 END) AS missingCostReports,
@@ -311,62 +339,75 @@ export function usageFor(db, tenantId) {
   };
 }
 
-export function operatorState(db, config) {
-  const businesses = db
+export async function operatorState(db, config) {
+  const businesses = await db
     .prepare(
       `SELECT b.id,b.name,b.owner_phone AS phone,b.owner_email AS email,a.status,a.owner_verified AS ownerVerified
     FROM businesses b JOIN business_access a ON a.tenant_id=b.id WHERE a.role='owner' ORDER BY b.created_at,b.id`,
     )
     .all();
   return {
-    businesses: businesses.map((row) => ({
-      ...row,
-      ownerVerified: Boolean(row.ownerVerified),
-      profileApproved: !!getProfile(db, row.id).approved,
-      number:
-        db
+    businesses: await Promise.all(
+      businesses.map(async (row) => ({
+        ...row,
+        ownerVerified: Boolean(row.ownerVerified),
+        profileApproved: !!(await getProfile(db, row.id)).approved,
+        number:
+          (await db
+            .prepare(
+              "SELECT provider_number_id AS providerNumberId,number FROM number_assignments WHERE tenant_id=?",
+            )
+            .get(row.id)) || null,
+        usage: await usageFor(db, row.id),
+        whatsapp: {
+          linked: !!(await db
+            .prepare("SELECT 1 FROM whatsapp_links WHERE tenant_id=?")
+            .get(row.id)),
+          optedIn: !!(
+            await db
+              .prepare(
+                "SELECT allowed FROM delivery_preferences WHERE tenant_id=?",
+              )
+              .get(row.id)
+          )?.allowed,
+        },
+        outbox: await db
           .prepare(
-            "SELECT provider_number_id AS providerNumberId,number FROM number_assignments WHERE tenant_id=?",
+            "SELECT id,kind,state,detail FROM outbox WHERE tenant_id=? ORDER BY created_at DESC LIMIT 50",
           )
-          .get(row.id) || null,
-      usage: usageFor(db, row.id),
-      whatsapp: {
-        linked: !!db
-          .prepare("SELECT 1 FROM whatsapp_links WHERE tenant_id=?")
-          .get(row.id),
-        optedIn: !!db
-          .prepare("SELECT allowed FROM delivery_preferences WHERE tenant_id=?")
-          .get(row.id)?.allowed,
-      },
-      outbox: db
-        .prepare(
-          "SELECT id,kind,state,detail FROM outbox WHERE tenant_id=? ORDER BY created_at DESC LIMIT 50",
-        )
-        .all(row.id),
-    })),
-    operations: operationsStatus(db, config),
+          .all(row.id),
+      })),
+    ),
+    operations: await operationsStatus(db, config),
   };
 }
 
-export function operationsStatus(db, config) {
+export async function operationsStatus(db, config) {
   const staleBefore = new Date(
     Date.now() - ((config.maxCallDurationSeconds || 600) + 300) * 1000,
   ).toISOString();
   return {
     voiceEnabled: !!config.voiceEnabled,
     deliveryEnabled: !!config.deliveryEnabled,
-    staleCalls: db
-      .prepare(
-        "SELECT COUNT(*) AS count FROM calls WHERE status='report_missing' OR (status='in_progress' AND created_at<?)",
-      )
-      .get(staleBefore).count,
-    deliveryStates: db
+    staleCalls: (
+      await db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM calls WHERE status='report_missing' OR (status='in_progress' AND created_at<?)",
+        )
+        .get(staleBefore)
+    ).count,
+    deliveryStates: await db
       .prepare(
         "SELECT state,COUNT(*) AS count FROM outbox WHERE kind IN ('summary','whatsapp_reply') GROUP BY state",
       )
       .all(),
-    databaseIntegrity: db.prepare("PRAGMA quick_check").get().quick_check,
-    recentEvents: db
+    databaseIntegrity:
+      db.dialect === "postgres"
+        ? (await db.health()).ok
+          ? "ok"
+          : "failed"
+        : (await db.prepare("PRAGMA quick_check").get()).quick_check,
+    recentEvents: await db
       .prepare(
         "SELECT kind,status,detail,created_at AS createdAt FROM operation_events ORDER BY created_at DESC LIMIT 20",
       )

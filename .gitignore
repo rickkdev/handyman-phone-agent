@@ -8,3 +8,6 @@ node_modules/
 playwright-report/
 test-results/
 dist-landing/
+.vercel
+.clerk/
+dist-vercel/

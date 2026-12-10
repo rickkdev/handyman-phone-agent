@@ -1,0 +1,10 @@
+.git
+.env*
+.local
+.audit
+node_modules
+*.sqlite*
+tests
+design
+dist-landing
+docs

@@ -54,7 +54,7 @@ async function setup(t, overrides = {}) {
     production: false,
     ...overrides,
   };
-  const app = createApp(config),
+  const app = (await createApp(config)),
     origin = await app.listen(0);
   t.after(() => app.close());
   const unauth = async (path, method = "GET", body, headers = {}) => {
@@ -154,7 +154,7 @@ test("outgoing delivery callbacks bind the SaaS sender, accept failures and resi
   const { app, origin, owner } = await setup(t);
   const a = await owner();
   const id = randomUUID();
-  app.db
+  (await app.db
     .prepare("INSERT INTO outbox VALUES(?,?,?,?,?,?,?)")
     .run(
       id,
@@ -164,16 +164,16 @@ test("outgoing delivery callbacks bind the SaaS sender, accept failures and resi
       "queued",
       "",
       new Date().toISOString(),
-    );
-  app.db.prepare("UPDATE businesses SET phone_verified=1 WHERE id=?").run(a.id);
-  app.db
+    ));
+  (await app.db.prepare("UPDATE businesses SET phone_verified=1 WHERE id=?").run(a.id));
+  (await app.db
     .prepare("INSERT INTO whatsapp_links VALUES(?,?,?)")
-    .run(`whatsapp:${a.number}`, a.id, new Date().toISOString());
-  app.db
+    .run(`whatsapp:${a.number}`, a.id, new Date().toISOString()));
+  (await app.db
     .prepare(
       "INSERT INTO delivery_attempts(outbox_id,provider_message_id,updated_at) VALUES(?,?,?)",
     )
-    .run(id, "SM-delivery-fixture", Date.now());
+    .run(id, "SM-delivery-fixture", Date.now()));
   const status = async (value, from = "whatsapp:+15005550006") => {
     const params = {
       AccountSid: "ACfixture",
@@ -198,17 +198,17 @@ test("outgoing delivery callbacks bind the SaaS sender, accept failures and resi
   assert.equal((await status("failed", "whatsapp:+15005550007")).status, 403);
   assert.equal((await status("failed")).status, 200);
   assert.equal(
-    app.db.prepare("SELECT state FROM outbox WHERE id=?").get(id).state,
+    (await app.db.prepare("SELECT state FROM outbox WHERE id=?").get(id)).state,
     "failed",
   );
   assert.match(
-    app.db.prepare("SELECT detail FROM outbox WHERE id=?").get(id).detail,
+    (await app.db.prepare("SELECT detail FROM outbox WHERE id=?").get(id)).detail,
     /63016/,
   );
   assert.equal((await status("delivered")).status, 200);
   assert.equal((await status("sent")).status, 200);
   assert.equal(
-    app.db.prepare("SELECT state FROM outbox WHERE id=?").get(id).state,
+    (await app.db.prepare("SELECT state FROM outbox WHERE id=?").get(id)).state,
     "delivered",
   );
 });
@@ -535,9 +535,9 @@ test("WhatsApp voice uploads require separately recorded consent and never impli
     profile.services,
   );
   assert.equal(
-    app.db
+    (await app.db
       .prepare("SELECT allowed FROM voice_consents WHERE tenant_id=?")
-      .get(a.id),
+      .get(a.id)),
     undefined,
   );
   await whatsapp({
@@ -550,11 +550,11 @@ test("WhatsApp voice uploads require separately recorded consent and never impli
     (await whatsapp({ ...audio, MessageSid: "SM-audio-bad-url" })).status,
     200,
   );
-  const pending = app.db
+  const pending = (await app.db
     .prepare(
       "SELECT payload FROM outbox WHERE tenant_id=? AND kind='whatsapp_reply' ORDER BY rowid DESC LIMIT 1",
     )
-    .get(a.id);
+    .get(a.id));
   assert.match(JSON.parse(pending.payload).text, /gehört nicht/);
   await whatsapp({
     From: `whatsapp:${a.number}`,
@@ -580,7 +580,7 @@ test("sessions, profiles and callback requests persist across a real database re
     publicOrigin: "",
     production: false,
   };
-  const first = createApp(config),
+  const first = (await createApp(config)),
     origin = await first.listen(0);
   apps.push(first);
   const registered = await fetch(origin + "/api/auth/register", {
@@ -633,7 +633,7 @@ test("sessions, profiles and callback requests persist across a real database re
   const callback = await response.json();
   await first.close();
   apps.pop();
-  const second = createApp(config),
+  const second = (await createApp(config)),
     secondOrigin = await second.listen(0);
   apps.push(second);
   response = await fetch(secondOrigin + "/api/state", {
@@ -900,11 +900,11 @@ test("simultaneous duplicate voice webhooks share one provider transcription bef
     "Neue Heizungswartung",
   );
   assert.equal(
-    app.db
+    (await app.db
       .prepare(
         "SELECT count(*) AS total FROM webhook_events WHERE event_id='SM-concurrent-audio'",
       )
-      .get().total,
+      .get()).total,
     1,
   );
 });
@@ -967,9 +967,9 @@ test("real Vapi webhooks require own secret and explicit number assignment; summ
     403,
   );
   assert.equal((await vapi(message)).status, 404);
-  app.db
+  (await app.db
     .prepare("INSERT INTO number_assignments VALUES(?,?,?)")
-    .run("new-number-fixture", "+49305559999", a.id);
+    .run("new-number-fixture", "+49305559999", a.id));
   const start = await vapi(message);
   assert.equal(start.status, 200, JSON.stringify(start.data));
   assert.match(start.data.assistant.firstMessage, /KI/);
@@ -1056,7 +1056,7 @@ test("WhatsApp recipient setup is tenant-scoped and changing it revokes old acce
   assert.equal((await whatsapp({ From: `whatsapp:${a.number}`, MessageSid: "SM-original-link", Body: `Verbinden ${code}` })).status, 200);
   assert.equal((await whatsapp({ From: `whatsapp:${a.number}`, MessageSid: "SM-original-optin", Body: "Benachrichtigungen erlauben" })).status, 200);
   const oldCode = (await a.request("/api/whatsapp/link", "POST", {})).data.code;
-  app.db.prepare("INSERT INTO voice_consents VALUES(?,1,?)").run(a.id, new Date().toISOString());
+  (await app.db.prepare("INSERT INTO voice_consents VALUES(?,1,?)").run(a.id, new Date().toISOString()));
   const recipient = "+4915333333333";
   const changed = await a.request("/api/whatsapp/recipient", "POST", { phone: recipient });
   assert.equal(changed.status, 200);
@@ -1127,12 +1127,12 @@ test("accepted WhatsApp jobs retain their original recipient for signed status c
     },
   });
   assert.equal(result.accepted, 1);
-  const attempt = app.db.prepare("SELECT * FROM delivery_attempts WHERE provider_message_id=?").get("SMoriginalRecipient");
+  const attempt = (await app.db.prepare("SELECT * FROM delivery_attempts WHERE provider_message_id=?").get("SMoriginalRecipient"));
   assert.equal(attempt.recipient_address, `whatsapp:${a.number}`);
-  app.db.prepare(`INSERT INTO outbox SELECT 'legacy-accepted',tenant_id,kind,payload,state,detail,created_at
-    FROM outbox WHERE id=?`).run(attempt.outbox_id);
-  app.db.prepare(`INSERT INTO delivery_attempts(outbox_id,provider_message_id,updated_at)
-    VALUES('legacy-accepted','SMlegacyRecipient',?)`).run(Date.now());
+  (await app.db.prepare(`INSERT INTO outbox SELECT 'legacy-accepted',tenant_id,kind,payload,state,detail,created_at
+    FROM outbox WHERE id=?`).run(attempt.outbox_id));
+  (await app.db.prepare(`INSERT INTO delivery_attempts(outbox_id,provider_message_id,updated_at)
+    VALUES('legacy-accepted','SMlegacyRecipient',?)`).run(Date.now()));
   const nextRecipient = "+4915333333333";
   assert.equal((await a.request("/api/whatsapp/recipient", "POST", { phone: nextRecipient })).status, 200);
   const callback = async (recipient, status, messageId = "SMoriginalRecipient") => {
@@ -1149,13 +1149,13 @@ test("accepted WhatsApp jobs retain their original recipient for signed status c
       body: new URLSearchParams(params),
     });
   };
-  assert.equal(app.db.prepare("SELECT recipient_address FROM delivery_attempts WHERE outbox_id='legacy-accepted'").get().recipient_address, `whatsapp:${a.number}`);
+  assert.equal((await app.db.prepare("SELECT recipient_address FROM delivery_attempts WHERE outbox_id='legacy-accepted'").get()).recipient_address, `whatsapp:${a.number}`);
   assert.equal((await callback(nextRecipient, "delivered", "SMlegacyRecipient")).status, 403);
   assert.equal((await callback(a.number, "delivered", "SMlegacyRecipient")).status, 200);
-  assert.equal(app.db.prepare("SELECT state FROM outbox WHERE id='legacy-accepted'").get().state, "delivered");
+  assert.equal((await app.db.prepare("SELECT state FROM outbox WHERE id='legacy-accepted'").get()).state, "delivered");
   assert.equal((await callback(nextRecipient, "delivered")).status, 403);
   assert.equal((await callback(a.number, "delivered")).status, 200);
-  assert.equal(app.db.prepare("SELECT state FROM outbox WHERE id=?").get(attempt.outbox_id).state, "delivered");
+  assert.equal((await app.db.prepare("SELECT state FROM outbox WHERE id=?").get(attempt.outbox_id)).state, "delivered");
   assert.equal((await callback(a.number, "read")).status, 200);
-  assert.equal(app.db.prepare("SELECT state FROM outbox WHERE id=?").get(attempt.outbox_id).state, "read");
+  assert.equal((await app.db.prepare("SELECT state FROM outbox WHERE id=?").get(attempt.outbox_id)).state, "read");
 });

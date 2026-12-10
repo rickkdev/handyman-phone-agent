@@ -3,7 +3,7 @@ import { createApp } from "../src/server.mjs";
 import { startOperations } from "../src/operations.mjs";
 
 const config = loadConfig();
-const app = createApp(config);
+const app = await createApp(config);
 const url = await app.listen();
 const operations = startOperations(config);
 process.stdout.write(

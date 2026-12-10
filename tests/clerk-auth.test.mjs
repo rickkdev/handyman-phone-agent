@@ -38,12 +38,12 @@ test("Clerk accepts local development sessions with a public tunnel and restrict
   });
   for (const production of [false, true]) {
     const publicOrigin = "https://app.example.invalid";
-    const app = createApp({ databasePath: ":memory:", port: 0, credentials: {},
+    const app = (await createApp({ databasePath: ":memory:", port: 0, credentials: {},
       webhookSecret: "fixture-project-secret", publicOrigin, production,
       privateEnrollment: true, operatorPhone: "+4915000000001",
       operatorPassword: "fixture-operator-password", adminEmail: "admin@example.invalid",
       clerkSecretKey: "sk_test_origin_fixture", deliveryEnabled: false,
-    });
+    }));
     const origin = await app.listen();
     try {
       const sessionFor = async (party, email) => {

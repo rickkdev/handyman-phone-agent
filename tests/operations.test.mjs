@@ -27,7 +27,7 @@ test("local backup retention removes only expired application-format archives", 
   const directory = await workspace(t),
     databasePath = join(directory, "app.sqlite");
   const db = new DatabaseSync(databasePath);
-  db.exec("CREATE TABLE fixture(id INTEGER); INSERT INTO fixture VALUES(1)");
+  (await db.exec("CREATE TABLE fixture(id INTEGER); INSERT INTO fixture VALUES(1)"));
   db.close();
   const old = join(
     directory,
@@ -148,9 +148,9 @@ test("encrypted backup restores live WAL records and preserves tenant boundaries
   const databasePath = join(directory, "source.sqlite");
   const db = new DatabaseSync(databasePath);
   try {
-    db.exec(
+    (await db.exec(
       "PRAGMA journal_mode=WAL; PRAGMA user_version=7; CREATE TABLE records(tenant_id TEXT, value TEXT); CREATE TABLE outbox(state TEXT); INSERT INTO records VALUES('business-a','private-a'),('business-b','private-b');",
-    );
+    ));
     const destinationPath = join(directory, "backup.enc");
     const copied = await createEncryptedBackup({
       databasePath,
@@ -172,9 +172,9 @@ test("encrypted backup restores live WAL records and preserves tenant boundaries
     const recovery = new DatabaseSync(restoredPath);
     try {
       assert.deepEqual(
-        recovery
+        (await recovery
           .prepare("SELECT tenant_id,value FROM records ORDER BY tenant_id")
-          .all()
+          .all())
           .map((row) => ({ ...row })),
         [
           { tenant_id: "business-a", value: "private-a" },
@@ -197,9 +197,9 @@ test("restore rejects wrong key and tampering without publishing any database", 
   const directory = await workspace(t);
   const databasePath = join(directory, "source.sqlite");
   const db = new DatabaseSync(databasePath);
-  db.exec(
+  (await db.exec(
     "CREATE TABLE records(value TEXT); INSERT INTO records VALUES('keep');",
-  );
+  ));
   db.close();
   const backupPath = join(directory, "backup.enc");
   await createEncryptedBackup({
@@ -234,7 +234,7 @@ test("backup and restore refuse overwrite, missing source and existing WAL sidec
   const directory = await workspace(t);
   const databasePath = join(directory, "source.sqlite");
   const db = new DatabaseSync(databasePath);
-  db.exec("CREATE TABLE records(value TEXT)");
+  (await db.exec("CREATE TABLE records(value TEXT)"));
   db.close();
   const backupPath = join(directory, "backup.enc");
   await createEncryptedBackup({
@@ -344,10 +344,10 @@ test("scheduled backup failures are visible and do not claim a recovery point", 
   assert.equal(operations.snapshot().lastSuccessAt, undefined);
   const db = new DatabaseSync(":memory:");
   try {
-    db.exec(
+    (await db.exec(
       "CREATE TABLE outbox(state TEXT); INSERT INTO outbox VALUES('failed');",
-    );
-    const report = operationsStatus(db, config);
+    ));
+    const report = (await operationsStatus(db, config));
     assert.equal(report.database.ok, true);
     assert.equal(report.backup.stale, true);
     assert.equal(report.backup.failed, true);

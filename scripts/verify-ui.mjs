@@ -1,3 +1,5 @@
+import pg from "pg";
+import { migratePostgres } from "./migrate-postgres.mjs";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -70,7 +72,8 @@ const report = {
   externalRequestsBlocked: [],
   passed: false,
 };
-let app, browser, page;
+let app, browser, page, postgresAdmin, postgresDatabase;
+const postgresFixtureUrl = process.env.VERIFY_POSTGRES_URL;
 async function step(name, work) {
   try {
     await work();
@@ -147,10 +150,30 @@ try {
   assert.equal(config.deliveryEnabled, false);
   assert.equal(config.voiceEnabled, false);
   assert.equal(config.whatsappEnabled, false);
-  app = createApp(config);
+  if (postgresFixtureUrl) {
+    const url = new URL(postgresFixtureUrl);
+    if (!["127.0.0.1", "localhost"].includes(url.hostname))
+      throw new Error(
+        "Browser fixtures require an isolated local PostgreSQL server.",
+      );
+    postgresAdmin = new pg.Pool({ connectionString: postgresFixtureUrl });
+    postgresDatabase = `ui_fixture_${randomBytes(8).toString("hex")}`;
+    await postgresAdmin.query(`CREATE DATABASE "${postgresDatabase}"`);
+    const source = await createApp(config);
+    await source.close();
+    url.pathname = `/${postgresDatabase}`;
+    await migratePostgres({
+      sourcePath: config.databasePath,
+      connectionString: url.href,
+    });
+    config.databasePath = url.href;
+  }
+  app = await createApp(config);
   origin = await app.listen(0);
   report.origin = origin;
-  report.database = "isolated temporary SQLite database";
+  report.database = postgresFixtureUrl
+    ? "isolated temporary PostgreSQL database"
+    : "isolated temporary SQLite database";
   const executablePath =
     process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
     [
@@ -186,43 +209,83 @@ try {
     await page.goto(origin);
     assert.equal(await page.locator("#auth-form").count(), 0);
     assert.equal(
-      await page.getByRole("link", { name: "Demo vereinbaren" }).getAttribute("href"),
+      await page
+        .getByRole("link", { name: "Demo vereinbaren" })
+        .getAttribute("href"),
       "https://calendly.com/mail-rick/30min",
     );
     const workshop = page.locator(".workshop-image");
     await workshop.scrollIntoViewIfNeeded();
     await workshop.evaluate((image) => image.decode());
     await page.emulateMedia({ reducedMotion: "reduce" });
-    assert.equal(await workshop.evaluate((image) => getComputedStyle(image).animationName), "none");
-    assert.equal(await page.locator(".workshop-copy").evaluate((copy) => getComputedStyle(copy).opacity), "1");
+    assert.equal(
+      await workshop.evaluate((image) => getComputedStyle(image).animationName),
+      "none",
+    );
+    assert.equal(
+      await page
+        .locator(".workshop-copy")
+        .evaluate((copy) => getComputedStyle(copy).opacity),
+      "1",
+    );
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    const parallaxBefore = await workshop.evaluate((image) => getComputedStyle(image).transform);
+    const parallaxBefore = await workshop.evaluate(
+      (image) => getComputedStyle(image).transform,
+    );
     await page.mouse.wheel(0, 180);
-    await page.waitForFunction((before) => getComputedStyle(document.querySelector(".workshop-image")).transform !== before, parallaxBefore);
+    await page.waitForFunction(
+      (before) =>
+        getComputedStyle(document.querySelector(".workshop-image"))
+          .transform !== before,
+      parallaxBefore,
+    );
     await page.screenshot({ path: join(evidence, "landing-workshop.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     await workshop.scrollIntoViewIfNeeded();
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    await page.screenshot({ path: join(evidence, "landing-workshop-mobile.png") });
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await page.screenshot({
+      path: join(evidence, "landing-workshop-mobile.png"),
+    });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByRole("link", { name: "Anmelden", exact: true }).click();
     await page.locator("#auth-form").waitFor();
     assert.equal(new URL(page.url()).pathname, "/login");
-    assert.equal(await page.getByRole("link", { name: "Demo vereinbaren" }).getAttribute("href"), "https://calendly.com/mail-rick/30min");
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Demo vereinbaren" })
+        .getAttribute("href"),
+      "https://calendly.com/mail-rick/30min",
+    );
     assert.equal(await page.locator(".landing-hero").count(), 0);
     assert.equal(await page.evaluate(() => window.scrollY), 0);
     await page.reload();
     await page.locator("#auth-form").waitFor();
     const image = page.locator(".login-visual > img");
     await image.evaluate((img) => img.decode());
-    await page.screenshot({ path: join(evidence, "login-desktop.png"), fullPage: true });
+    await page.screenshot({
+      path: join(evidence, "login-desktop.png"),
+      fullPage: true,
+    });
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await image.isVisible(), true);
     const imageBox = await image.boundingBox();
     const formBox = await page.locator("#auth-form").boundingBox();
     assert.ok(imageBox.height >= 180 && imageBox.y < formBox.y);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    await page.screenshot({ path: join(evidence, "login-mobile.png"), fullPage: true });
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await page.screenshot({
+      path: join(evidence, "login-mobile.png"),
+      fullPage: true,
+    });
     await page.setViewportSize({ width: 1280, height: 900 });
     assert.equal(await page.locator('[data-auth="register"]').count(), 0);
   });
@@ -289,7 +352,11 @@ try {
       .fill("fictional-number-north");
     await card.locator('[name="number"]').fill("+493055501010");
     await responseAfter(page, `/api/operator/businesses/${first}/number`, () =>
-      card.locator(".operator-number").first().locator('form button[type="submit"]').click(),
+      card
+        .locator(".operator-number")
+        .first()
+        .locator('form button[type="submit"]')
+        .click(),
     );
   });
   await step("activation", async () => {
@@ -341,19 +408,31 @@ try {
   let ownerOne, ownerTwo;
   await step("owner invitation", async () => {
     ownerOne = await acceptInvite(
-      await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 900 } }),
+      await browser.newContext({
+        baseURL: origin,
+        viewport: { width: 1280, height: 900 },
+      }),
       businesses[0].invite,
       `${password}-owner-one`,
     );
     ownerTwo = await acceptInvite(
-      await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 900 } }),
+      await browser.newContext({
+        baseURL: origin,
+        viewport: { width: 1280, height: 900 },
+      }),
       businesses[1].invite,
       `${password}-owner-two`,
     );
-    await responseAfter(ownerOne, "/api/auth/logout", () => ownerOne.locator("#logout").click());
+    await responseAfter(ownerOne, "/api/auth/logout", () =>
+      ownerOne.locator("#logout").click(),
+    );
     await ownerOne.goto(`${origin}/login`);
-    await ownerOne.locator('#auth-form [name="email"]').fill("OWNER1@EXAMPLE.INVALID");
-    await ownerOne.locator('#auth-form [name="password"]').fill(`${password}-owner-one`);
+    await ownerOne
+      .locator('#auth-form [name="email"]')
+      .fill("OWNER1@EXAMPLE.INVALID");
+    await ownerOne
+      .locator('#auth-form [name="password"]')
+      .fill(`${password}-owner-one`);
     await ownerOne.locator('#auth-form button[type="submit"]').click();
     await ownerOne.locator(".shell").waitFor();
     assert.equal(await ownerOne.locator("#create-business-form").count(), 0);
@@ -372,27 +451,57 @@ try {
     assert.equal(forbidden.status(), 403);
   });
   await step("demo access and WhatsApp recipient", async () => {
-    for (const destination of ["overview", "calls", "calendar", "profile", "whatsapp", "forwarding", "settings"]) {
+    for (const destination of [
+      "overview",
+      "calls",
+      "calendar",
+      "profile",
+      "whatsapp",
+      "forwarding",
+      "settings",
+    ]) {
       await ownerOne.goto(`${origin}/#${destination}`);
       await ownerOne.locator(".topbar [data-reception]").waitFor();
-      assert.equal(await ownerOne.locator(".topbar [data-reception]").innerText(), "Demo-Anruf");
+      assert.equal(
+        await ownerOne.locator(".topbar [data-reception]").innerText(),
+        "Demo-Anruf",
+      );
     }
     await ownerOne.evaluate(() => {
-      navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Permission denied", "NotAllowedError"); };
+      navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException("Permission denied", "NotAllowedError");
+      };
     });
     await ownerOne.locator(".topbar [data-reception]").click();
     await ownerOne.locator('#demo-voice-status[data-state="error"]').waitFor();
-    assert.match(await ownerOne.locator("#demo-voice-status").innerText(), /Mikrofon/);
-    await ownerOne.screenshot({ path: join(evidence, "owner-browser-demo-permission.png") });
+    assert.match(
+      await ownerOne.locator("#demo-voice-status").innerText(),
+      /Mikrofon/,
+    );
+    await ownerOne.screenshot({
+      path: join(evidence, "owner-browser-demo-permission.png"),
+    });
     await ownerOne.locator("#close-modal").click();
     await ownerOne.evaluate(() => {
       const originalFetch = window.fetch.bind(window);
       const OriginalSocket = window.WebSocket;
-      const originalMicrophone = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-      const fixture = window.voiceFixture = { sentFrames: 0, nonzeroFrames: 0, ended: 0, receivedBytes: 0 };
+      const originalMicrophone = navigator.mediaDevices.getUserMedia.bind(
+        navigator.mediaDevices,
+      );
+      const fixture = (window.voiceFixture = {
+        sentFrames: 0,
+        nonzeroFrames: 0,
+        ended: 0,
+        receivedBytes: 0,
+      });
       window.fetch = async (url, options) => {
         if (String(url).endsWith("/api/demo/voice"))
-          return Response.json({ id: "local-audio-fixture", websocketUrl: "wss://api.vapi.ai/fixture", sampleRate: 16000, maxDurationSeconds: 60 });
+          return Response.json({
+            id: "local-audio-fixture",
+            websocketUrl: "wss://api.vapi.ai/fixture",
+            sampleRate: 16000,
+            maxDurationSeconds: 60,
+          });
         if (String(url).endsWith("/api/demo/voice/end")) {
           fixture.ended++;
           return Response.json({ ok: true });
@@ -420,7 +529,8 @@ try {
             this.readyState = 1;
             this.onopen();
             const pcm = new Int16Array(3200);
-            for (let i = 0; i < pcm.length; i++) pcm[i] = Math.sin(i * 440 * 2 * Math.PI / 16000) * 1500;
+            for (let i = 0; i < pcm.length; i++)
+              pcm[i] = Math.sin((i * 440 * 2 * Math.PI) / 16000) * 1500;
             fixture.receivedBytes += pcm.byteLength;
             this.onmessage({ data: pcm.buffer });
           }, 50);
@@ -428,10 +538,13 @@ try {
         send(data) {
           if (data instanceof ArrayBuffer) {
             fixture.sentFrames++;
-            if (new Int16Array(data).some((sample) => sample !== 0)) fixture.nonzeroFrames++;
+            if (new Int16Array(data).some((sample) => sample !== 0))
+              fixture.nonzeroFrames++;
           }
         }
-        close() { this.readyState = 3; }
+        close() {
+          this.readyState = 3;
+        }
       };
       fixture.restore = async () => {
         window.fetch = originalFetch;
@@ -443,37 +556,91 @@ try {
     await ownerOne.locator(".topbar [data-reception]").click();
     await ownerOne.locator('#demo-voice-status[data-state="active"]').waitFor();
     await ownerOne.waitForFunction(() => window.voiceFixture.nonzeroFrames > 0);
-    await ownerOne.screenshot({ path: join(evidence, "owner-browser-demo-active.png") });
+    await ownerOne.screenshot({
+      path: join(evidence, "owner-browser-demo-active.png"),
+    });
     await ownerOne.locator("#demo-voice-end").click();
     await ownerOne.locator('#demo-voice-status[data-state="ended"]').waitFor();
     const audio = await ownerOne.evaluate(async () => {
       const f = window.voiceFixture;
-      const result = { sentAudio: f.nonzeroFrames > 0, receivedAudio: f.receivedBytes > 0, microphoneReleased: f.stream.getTracks().every((track) => track.readyState === "ended"), socketClosed: f.socket.readyState === 3, endedSessions: f.ended };
+      const result = {
+        sentAudio: f.nonzeroFrames > 0,
+        receivedAudio: f.receivedBytes > 0,
+        microphoneReleased: f.stream
+          .getTracks()
+          .every((track) => track.readyState === "ended"),
+        socketClosed: f.socket.readyState === 3,
+        endedSessions: f.ended,
+      };
       await f.restore();
       return result;
     });
-    assert.deepEqual(audio, { sentAudio: true, receivedAudio: true, microphoneReleased: true, socketClosed: true, endedSessions: 1 });
-    report.browserVoice = { mode: "synthetic microphone and local transport fixture; no live AI conversation", ...audio };
+    assert.deepEqual(audio, {
+      sentAudio: true,
+      receivedAudio: true,
+      microphoneReleased: true,
+      socketClosed: true,
+      endedSessions: 1,
+    });
+    report.browserVoice = {
+      mode: "synthetic microphone and local transport fixture; no live AI conversation",
+      ...audio,
+    };
     await ownerOne.locator("#close-modal").click();
     await ownerOne.goto(`${origin}/#whatsapp`);
-    assert.equal(await ownerOne.locator('#whatsapp-recipient-form [name="phone"]').inputValue(), "+4915110000001");
-    await ownerOne.locator('#whatsapp-recipient-form [name="phone"]').fill("+4915110000088");
-    await responseAfter(ownerOne, "/api/whatsapp/recipient", () => ownerOne.locator('#whatsapp-recipient-form button[type="submit"]').click());
-    await ownerOne.locator("#whatsapp-recipient-status").filter({ hasText: "Empfängernummer gespeichert" }).waitFor();
+    assert.equal(
+      await ownerOne
+        .locator('#whatsapp-recipient-form [name="phone"]')
+        .inputValue(),
+      "+4915110000001",
+    );
+    await ownerOne
+      .locator('#whatsapp-recipient-form [name="phone"]')
+      .fill("+4915110000088");
+    await responseAfter(ownerOne, "/api/whatsapp/recipient", () =>
+      ownerOne
+        .locator('#whatsapp-recipient-form button[type="submit"]')
+        .click(),
+    );
+    await ownerOne
+      .locator("#whatsapp-recipient-status")
+      .filter({ hasText: "Empfängernummer gespeichert" })
+      .waitFor();
     await ownerOne.reload();
-    assert.equal(await ownerOne.locator('#whatsapp-recipient-form [name="phone"]').inputValue(), "+4915110000088");
+    assert.equal(
+      await ownerOne
+        .locator('#whatsapp-recipient-form [name="phone"]')
+        .inputValue(),
+      "+4915110000088",
+    );
     const saved = await stateFor(ownerOne);
     assert.equal(saved.whatsapp.recipient, "+4915110000088");
     assert.equal(saved.business.phone, "+4915110000001");
     assert.equal(saved.whatsapp.linked, false);
     assert.equal(saved.whatsapp.deliveryEnabled, false);
-    assert.equal((await stateFor(ownerTwo)).whatsapp.recipient, "+4915110000002");
-    await responseAfter(ownerOne, "/api/whatsapp/link", () => ownerOne.locator("#link-whatsapp").click());
+    assert.equal(
+      (await stateFor(ownerTwo)).whatsapp.recipient,
+      "+4915110000002",
+    );
+    await responseAfter(ownerOne, "/api/whatsapp/link", () =>
+      ownerOne.locator("#link-whatsapp").click(),
+    );
     await ownerOne.locator("#link-result .copy-code").waitFor();
-    assert.match(await ownerOne.locator("#link-result").innerText(), /Verbinden [a-f0-9]{32}/);
-    await ownerOne.screenshot({ path: join(evidence, "owner-whatsapp-setup.png"), fullPage: true });
+    assert.match(
+      await ownerOne.locator("#link-result").innerText(),
+      /Verbinden [a-f0-9]{32}/,
+    );
+    await ownerOne.screenshot({
+      path: join(evidence, "owner-whatsapp-setup.png"),
+      fullPage: true,
+    });
     await ownerOne.setViewportSize({ width: 390, height: 844 });
-    assert.equal(await ownerOne.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.equal(
+      await ownerOne.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
     await ownerOne.setViewportSize({ width: 1280, height: 900 });
     await ownerOne.goto(`${origin}/#overview`);
   });
@@ -500,8 +667,14 @@ try {
       ownerOne.locator('#reception-form button[type="submit"]').click(),
     );
     await ownerOne.locator("#finish-reception").waitFor();
-    assert.match(await ownerOne.locator("#reception-result").innerText(), /Gespeicherte Zusammenfassung/);
-    assert.match(await ownerOne.locator("#reception-result").innerText(), /Diese Demo versendet nichts/);
+    assert.match(
+      await ownerOne.locator("#reception-result").innerText(),
+      /Gespeicherte Zusammenfassung/,
+    );
+    assert.match(
+      await ownerOne.locator("#reception-result").innerText(),
+      /Diese Demo versendet nichts/,
+    );
     await ownerOne.locator("#finish-reception").click();
     const saved = await stateFor(ownerOne);
     assert.equal(saved.calls.length, 1);
@@ -604,6 +777,11 @@ try {
 } finally {
   await browser?.close();
   await app?.close();
+  if (postgresDatabase)
+    await postgresAdmin.query(
+      `DROP DATABASE "${postgresDatabase}" WITH (FORCE)`,
+    );
+  await postgresAdmin?.end();
   await rm(dataDir, { recursive: true, force: true });
   for (const name of Object.keys(process.env))
     if (!(name in oldEnvironment)) delete process.env[name];

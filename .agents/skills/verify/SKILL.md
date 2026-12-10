@@ -55,3 +55,9 @@ The driver's `finally` block closes the browser it created, closes its applicati
 - `npm run verify` runs application and provider-fixture checks without live calls or messages.
 
 The local driver was exercised with an installed Chrome, a temporary operator, two fictional owners, disabled provider delivery, and temporary SQLite storage. These substitutions remain separate from production acceptance. Use `/maintain-verification-skill` when the product's user journeys change.
+
+## PostgreSQL migration checks
+
+Set `VERIFY_POSTGRES_URL` to an owned isolated local PostgreSQL cluster before running the browser driver. It refuses non-loopback hosts, creates a disposable database, imports its temporary SQLite bootstrap records with the production migration tool, drives the same 14 journeys against PostgreSQL, and drops only that fixture database during cleanup. The report names the database engine. Do not set `DATABASE_URL` to deployed state for this driver.
+
+Set `TEST_POSTGRES_URL` to the isolated local cluster when running `npm run verify` to include actual PostgreSQL migration, concurrent admission, idempotency, backup restoration, scheduled-phase failure and source-refresh checks. Without this variable the two PostgreSQL suites explicitly skip. Public Clerk login, deployed data persistence and real Vapi conversation remain separate acceptance checks.

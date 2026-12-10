@@ -173,8 +173,8 @@ export function profileGaps(profile) {
     .map(([, label]) => `Bitte ${label} ergänzen.`);
 }
 
-export function getProfile(db, tenantId) {
-  const row = db
+export async function getProfile(db, tenantId) {
+  const row = await db
     .prepare("SELECT * FROM profiles WHERE tenant_id=?")
     .get(tenantId);
   if (!row) fail(404, "Betriebsprofil nicht gefunden.");
@@ -187,46 +187,50 @@ export function getProfile(db, tenantId) {
     gaps: profileGaps(draft),
   };
 }
-export function updateProfile(db, tenantId, version, input, source) {
+export async function updateProfile(db, tenantId, version, input, source) {
   if (!Number.isInteger(version)) fail(400, "Profilversion fehlt.");
   const patch = parseProfilePatch(input);
-  const current = getProfile(db, tenantId);
+  const current = await getProfile(db, tenantId);
   if (current.version !== version)
     fail(
       409,
       "Das Profil wurde inzwischen geändert. Bitte neu laden und erneut prüfen.",
     );
   const draft = { ...current.draft, ...patch };
-  const changed = db
+  const changed = await db
     .prepare(
       "UPDATE profiles SET draft=?,version=version+1,updated_at=? WHERE tenant_id=? AND version=?",
     )
     .run(JSON.stringify(draft), now(), tenantId, version);
   if (!changed.changes) fail(409, "Das Profil wurde inzwischen geändert.");
-  db.prepare("INSERT INTO profile_history VALUES(?,?,?,?,?,?)").run(
-    randomUUID(),
-    tenantId,
-    version + 1,
-    JSON.stringify(draft),
-    source,
-    now(),
-  );
-  return getProfile(db, tenantId);
+  await db
+    .prepare("INSERT INTO profile_history VALUES(?,?,?,?,?,?)")
+    .run(
+      randomUUID(),
+      tenantId,
+      version + 1,
+      JSON.stringify(draft),
+      source,
+      now(),
+    );
+  return await getProfile(db, tenantId);
 }
-export function approveProfile(db, tenantId, version) {
-  const current = getProfile(db, tenantId);
+export async function approveProfile(db, tenantId, version) {
+  const current = await getProfile(db, tenantId);
   if (current.version !== version)
     fail(
       409,
       "Die angezeigte Profilversion ist veraltet. Bitte erneut prüfen.",
     );
   if (current.gaps.length) fail(422, current.gaps.join(" "));
-  db.prepare(
-    "UPDATE profiles SET approved=draft,approved_version=version,updated_at=? WHERE tenant_id=? AND version=?",
-  ).run(now(), tenantId, version);
-  return getProfile(db, tenantId);
+  await db
+    .prepare(
+      "UPDATE profiles SET approved=draft,approved_version=version,updated_at=? WHERE tenant_id=? AND version=?",
+    )
+    .run(now(), tenantId, version);
+  return await getProfile(db, tenantId);
 }
-export function extractProfile(db, tenantId, content, source = "web") {
+export async function extractProfile(db, tenantId, content, source = "web") {
   const input = text(content, "Beschreibung", 24000);
   const patch = {};
   const ignored = [];
@@ -248,16 +252,16 @@ export function extractProfile(db, tenantId, content, source = "web") {
   }
   if (!Object.keys(patch).length)
     return {
-      ...getProfile(db, tenantId),
+      ...(await getProfile(db, tenantId)),
       mode: "rule_based",
       followUp:
         "Bitte geben Sie Ihre Angaben mit Feldnamen an, zum Beispiel „Leistungen: Reparaturen“. Freie Erzählungen können lokal noch nicht zuverlässig ausgewertet werden.",
       unparsed: ignored,
     };
-  const result = updateProfile(
+  const result = await updateProfile(
     db,
     tenantId,
-    getProfile(db, tenantId).version,
+    (await getProfile(db, tenantId)).version,
     patch,
     source,
   );
@@ -312,8 +316,8 @@ export function zonedInstant(date, clock, timezone) {
     return null;
   return timestamp;
 }
-function approvedProfile(db, tenantId) {
-  const profile = getProfile(db, tenantId).approved;
+async function approvedProfile(db, tenantId) {
+  const profile = (await getProfile(db, tenantId)).approved;
   if (!profile)
     fail(409, "Bitte zuerst das Betriebsprofil prüfen und freigeben.");
   return profile;
@@ -343,18 +347,18 @@ function interval(start, end) {
     fail(400, "Das Zeitfenster ist ungültig.");
   return { start: new Date(a).toISOString(), end: new Date(b).toISOString() };
 }
-function overlaps(db, tenantId, start, end) {
+async function overlaps(db, tenantId, start, end) {
   return Boolean(
-    db
+    (await db
       .prepare(
         "SELECT id FROM callbacks WHERE tenant_id=? AND status!='cancelled' AND start<? AND end>? LIMIT 1",
       )
-      .get(tenantId, end, start) ||
-      db
-        .prepare(
-          "SELECT id FROM blocks WHERE tenant_id=? AND start<? AND end>? LIMIT 1",
-        )
-        .get(tenantId, end, start),
+      .get(tenantId, end, start)) ||
+    (await db
+      .prepare(
+        "SELECT id FROM blocks WHERE tenant_id=? AND start<? AND end>? LIMIT 1",
+      )
+      .get(tenantId, end, start)),
   );
 }
 function withinHours(profile, start, end) {
@@ -379,9 +383,9 @@ function withinHours(profile, start, end) {
     Date.parse(end) <= closes
   );
 }
-export function availability(db, tenantId, input) {
+export async function availability(db, tenantId, input) {
   const date = dateInput(input),
-    profile = approvedProfile(db, tenantId),
+    profile = await approvedProfile(db, tenantId),
     slots = [];
   const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
   if (profile.calendarHours.days.includes(weekday)) {
@@ -391,7 +395,7 @@ export function availability(db, tenantId, input) {
       for (let time = a; time + 30 * 60000 <= b; time += 30 * 60000) {
         const start = new Date(time).toISOString(),
           end = new Date(time + 30 * 60000).toISOString();
-        if (time > Date.now() && !overlaps(db, tenantId, start, end))
+        if (time > Date.now() && !(await overlaps(db, tenantId, start, end)))
           slots.push({ start, end });
       }
   }
@@ -404,9 +408,9 @@ export function availability(db, tenantId, input) {
       "Freie Fenster im internen Kalender sind noch keine Terminbestätigung.",
   };
 }
-export function createCallback(db, tenantId, input, source = "web") {
+export async function createCallback(db, tenantId, input, source = "web") {
   object(input);
-  const profile = approvedProfile(db, tenantId);
+  const profile = await approvedProfile(db, tenantId);
   const { start, end } = interval(input.start, input.end);
   const duration = Date.parse(end) - Date.parse(start);
   if (Date.parse(start) <= Date.now())
@@ -421,7 +425,7 @@ export function createCallback(db, tenantId, input, source = "web") {
       422,
       "Das Rückruffenster liegt außerhalb der freigegebenen Kalenderarbeitszeit.",
     );
-  if (overlaps(db, tenantId, start, end))
+  if (await overlaps(db, tenantId, start, end))
     fail(
       409,
       "Dieses Zeitfenster ist inzwischen belegt oder gesperrt. Bitte ein anderes wählen.",
@@ -437,24 +441,26 @@ export function createCallback(db, tenantId, input, source = "web") {
     source,
     createdAt: now(),
   };
-  db.prepare("INSERT INTO callbacks VALUES(?,?,?,?,?,?,?,?,?,?)").run(
-    callback.id,
-    tenantId,
-    callback.callerName,
-    callback.callerPhone,
-    callback.reason,
-    start,
-    end,
-    callback.status,
-    source,
-    callback.createdAt,
-  );
+  await db
+    .prepare("INSERT INTO callbacks VALUES(?,?,?,?,?,?,?,?,?,?)")
+    .run(
+      callback.id,
+      tenantId,
+      callback.callerName,
+      callback.callerPhone,
+      callback.reason,
+      start,
+      end,
+      callback.status,
+      source,
+      callback.createdAt,
+    );
   return callback;
 }
-export function changeCallback(db, tenantId, id, status) {
+export async function changeCallback(db, tenantId, id, status) {
   if (!["confirmed", "cancelled"].includes(status))
     fail(400, "Ungültiger Rückrufstatus.");
-  const callback = db
+  const callback = await db
     .prepare("SELECT * FROM callbacks WHERE id=? AND tenant_id=?")
     .get(id, tenantId);
   if (!callback) fail(404, "Rückrufanfrage nicht gefunden.");
@@ -465,11 +471,9 @@ export function changeCallback(db, tenantId, id, status) {
     );
   if (status === "confirmed" && Date.parse(callback.end) <= Date.now())
     fail(422, "Ein vergangener Rückruf kann nicht bestätigt werden.");
-  db.prepare("UPDATE callbacks SET status=? WHERE id=? AND tenant_id=?").run(
-    status,
-    id,
-    tenantId,
-  );
+  await db
+    .prepare("UPDATE callbacks SET status=? WHERE id=? AND tenant_id=?")
+    .run(status, id, tenantId);
   return {
     id,
     status,
@@ -479,11 +483,11 @@ export function changeCallback(db, tenantId, id, status) {
         : "Rückruf storniert.",
   };
 }
-export function createBlock(db, tenantId, input) {
+export async function createBlock(db, tenantId, input) {
   const { start, end } = interval(input.start, input.end);
   if (Date.parse(end) <= Date.now())
     fail(422, "Eine Sperrzeit muss in der Zukunft liegen.");
-  if (overlaps(db, tenantId, start, end))
+  if (await overlaps(db, tenantId, start, end))
     fail(
       409,
       "Die Sperrzeit überschneidet eine bestehende Anfrage oder Sperrzeit. Bitte zuerst die Anfrage bearbeiten.",
@@ -494,20 +498,16 @@ export function createBlock(db, tenantId, input) {
     end,
     reason: text(input.reason || "Nicht verfügbar", "Grund", 500),
   };
-  db.prepare("INSERT INTO blocks VALUES(?,?,?,?,?)").run(
-    block.id,
-    tenantId,
-    start,
-    end,
-    block.reason,
-  );
+  await db
+    .prepare("INSERT INTO blocks VALUES(?,?,?,?,?)")
+    .run(block.id, tenantId, start, end, block.reason);
   return block;
 }
-export function idempotent(db, tenantId, scope, key, input, fn) {
+export async function idempotent(db, tenantId, scope, key, input, fn) {
   text(key, "Wiederholungsschlüssel", 200);
-  return transaction(db, () => {
+  return await transaction(db, async () => {
     const digest = hash(JSON.stringify(input));
-    const old = db
+    const old = await db
       .prepare(
         "SELECT * FROM idempotency WHERE tenant_id=? AND scope=? AND key=?",
       )
@@ -520,25 +520,18 @@ export function idempotent(db, tenantId, scope, key, input, fn) {
         );
       return JSON.parse(old.response);
     }
-    const result = fn();
-    db.prepare("INSERT INTO idempotency VALUES(?,?,?,?,?)").run(
-      tenantId,
-      scope,
-      key,
-      digest,
-      JSON.stringify(result),
-    );
-    db.prepare("INSERT INTO idempotency_age VALUES(?,?,?,?)").run(
-      tenantId,
-      scope,
-      key,
-      now(),
-    );
+    const result = await fn();
+    await db
+      .prepare("INSERT INTO idempotency VALUES(?,?,?,?,?)")
+      .run(tenantId, scope, key, digest, JSON.stringify(result));
+    await db
+      .prepare("INSERT INTO idempotency_age VALUES(?,?,?,?)")
+      .run(tenantId, scope, key, now());
     return result;
   });
 }
 
-export function addMessage(db, tenantId, direction, content, source) {
+export async function addMessage(db, tenantId, direction, content, source) {
   const message = {
     id: randomUUID(),
     direction,
@@ -546,41 +539,39 @@ export function addMessage(db, tenantId, direction, content, source) {
     source,
     createdAt: now(),
   };
-  db.prepare("INSERT INTO messages VALUES(?,?,?,?,?,?)").run(
-    message.id,
-    tenantId,
-    direction,
-    content,
-    source,
-    message.createdAt,
-  );
+  await db
+    .prepare("INSERT INTO messages VALUES(?,?,?,?,?,?)")
+    .run(message.id, tenantId, direction, content, source, message.createdAt);
   return message;
 }
-export function queueDelivery(db, tenantId, kind, payload) {
-  db.prepare("INSERT INTO outbox VALUES(?,?,?,?,?,?,?)").run(
-    randomUUID(),
-    tenantId,
-    kind,
-    JSON.stringify(payload),
-    "blocked",
-    "Kein Versand autorisiert. Produktionskanal noch nicht verbunden.",
-    now(),
-  );
+export async function queueDelivery(db, tenantId, kind, payload) {
+  await db
+    .prepare("INSERT INTO outbox VALUES(?,?,?,?,?,?,?)")
+    .run(
+      randomUUID(),
+      tenantId,
+      kind,
+      JSON.stringify(payload),
+      "blocked",
+      "Kein Versand autorisiert. Produktionskanal noch nicht verbunden.",
+      now(),
+    );
 }
-export function callbacksFor(db, tenantId) {
-  return db
+export async function callbacksFor(db, tenantId) {
+  return await db
     .prepare(
       "SELECT id,caller_name AS callerName,caller_phone AS callerPhone,reason,start,end,status,source,created_at AS createdAt FROM callbacks WHERE tenant_id=? ORDER BY start",
     )
     .all(tenantId);
 }
-export function callsFor(db, tenantId) {
-  return db
-    .prepare(
-      "SELECT id,caller_name AS callerName,caller_phone AS callerPhone,question,summary,data,source,status,created_at AS createdAt FROM calls WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100",
-    )
-    .all(tenantId)
-    .map((row) => ({ ...row, data: JSON.parse(row.data) }));
+export async function callsFor(db, tenantId) {
+  return (
+    await db
+      .prepare(
+        "SELECT id,caller_name AS callerName,caller_phone AS callerPhone,question,summary,data,source,status,created_at AS createdAt FROM calls WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100",
+      )
+      .all(tenantId)
+  ).map((row) => ({ ...row, data: JSON.parse(row.data) }));
 }
 
 function localDateTime(instant, timezone) {
@@ -602,22 +593,29 @@ function localWindow(start, end, timezone) {
   return `${localDateTime(start, timezone)} bis ${endTime} Uhr (${timezone})`;
 }
 
-export function ownerCommand(db, tenantId, rawText, source = "simulation") {
+export async function ownerCommand(
+  db,
+  tenantId,
+  rawText,
+  source = "simulation",
+) {
   const input = text(rawText, "Nachricht", 24000),
     lower = input.toLowerCase();
-  addMessage(db, tenantId, "owner", input, source);
+  await addMessage(db, tenantId, "owner", input, source);
   let reply;
   if (/^sprachnachrichten (erlauben|widerrufen)$/i.test(input)) {
     const allowed = lower.endsWith("erlauben");
-    db.prepare(
-      "INSERT INTO voice_consents VALUES(?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET allowed=excluded.allowed,updated_at=excluded.updated_at",
-    ).run(tenantId, allowed ? 1 : 0, now());
+    await db
+      .prepare(
+        "INSERT INTO voice_consents VALUES(?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET allowed=excluded.allowed,updated_at=excluded.updated_at",
+      )
+      .run(tenantId, allowed ? 1 : 0, now());
     reply = allowed
       ? "Sie haben zugestimmt, künftige WhatsApp-Sprachnachrichten an ElevenLabs zur deutschen Transkription zu übertragen. Audio wird hier nicht gespeichert. Erkannte Informationen bleiben Entwurf. Mit „Sprachnachrichten widerrufen“ können Sie die Zustimmung widerrufen."
       : "Die Zustimmung zur automatischen Transkription ist widerrufen. Neue Sprachnachrichten werden nicht übertragen.";
   } else if (/^profil\s*:/i.test(input)) {
     const content = input.replace(/^profil\s*:/i, "").trim();
-    const result = extractProfile(db, tenantId, content, "whatsapp");
+    const result = await extractProfile(db, tenantId, content, "whatsapp");
     const review = Object.entries(profileLabels)
       .map(([field, label]) => `${label}: ${result.draft[field] || "fehlt"}`)
       .join("\n");
@@ -625,16 +623,16 @@ export function ownerCommand(db, tenantId, rawText, source = "simulation") {
   } else if (/^freigeben(?:\s+\d+)?$/i.test(input)) {
     const version = Number(input.match(/\d+$/)?.[0]);
     if (!Number.isInteger(version) || version < 1)
-      reply = `Bitte die geprüfte Profilversion nennen: „Freigeben ${getProfile(db, tenantId).version}“.`;
+      reply = `Bitte die geprüfte Profilversion nennen: „Freigeben ${(await getProfile(db, tenantId)).version}“.`;
     else {
-      approveProfile(db, tenantId, version);
+      await approveProfile(db, tenantId, version);
       reply = `Profilversion ${version} freigegeben. Der Telefonempfang nutzt jetzt diese Angaben.`;
     }
   } else if (/^(rückrufe|rueckrufe)$/i.test(input)) {
-    const rows = callbacksFor(db, tenantId).filter(
+    const rows = (await callbacksFor(db, tenantId)).filter(
       (row) => row.status !== "cancelled",
     );
-    const currentProfile = getProfile(db, tenantId);
+    const currentProfile = await getProfile(db, tenantId);
     const timezone = (currentProfile.approved || currentProfile.draft).timezone;
     reply = rows.length
       ? rows
@@ -647,10 +645,13 @@ export function ownerCommand(db, tenantId, rawText, source = "simulation") {
   } else if (
     /^(verfügbarkeit|verfuegbarkeit)(?:\s+\d{4}-\d{2}-\d{2})?$/i.test(input)
   ) {
-    const p = localParts(Date.now(), approvedProfile(db, tenantId).timezone);
+    const p = localParts(
+      Date.now(),
+      (await approvedProfile(db, tenantId)).timezone,
+    );
     const date =
       input.match(/\d{4}-\d{2}-\d{2}/)?.[0] || `${p.year}-${p.month}-${p.day}`;
-    const result = availability(db, tenantId, date);
+    const result = await availability(db, tenantId, date);
     reply = `Interner Kalender, ${result.timezone}. ${
       result.slots.length
         ? result.slots
@@ -664,39 +665,43 @@ export function ownerCommand(db, tenantId, rawText, source = "simulation") {
     const status =
       verb.toLowerCase() === "bestätigen" ? "confirmed" : "cancelled";
     if (
-      !db
+      !(await db
         .prepare("SELECT id FROM callbacks WHERE id=? AND tenant_id=?")
-        .get(id, tenantId)
+        .get(id, tenantId))
     )
       fail(404, "Rückrufanfrage nicht gefunden.");
     const code = randomUUID().slice(0, 8);
-    db.prepare(
-      "INSERT INTO pending_commands VALUES(?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET command=excluded.command,expires_at=excluded.expires_at",
-    ).run(
-      tenantId,
-      JSON.stringify({ kind: "callback", id, status, code }),
-      Date.now() + 10 * 60000,
-    );
+    await db
+      .prepare(
+        "INSERT INTO pending_commands VALUES(?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET command=excluded.command,expires_at=excluded.expires_at",
+      )
+      .run(
+        tenantId,
+        JSON.stringify({ kind: "callback", id, status, code }),
+        Date.now() + 10 * 60000,
+      );
     reply = `Bitte bestätigen Sie die Änderung zu ${id} mit „Ja ${code}“. Es geht ausschließlich um einen Rückruf.`;
   } else if (/^sperren\s+\S+\s+\S+/i.test(input)) {
     const [, start, end, ...reason] = input.split(/\s+/);
     const times = interval(start, end);
     const code = randomUUID().slice(0, 8);
-    db.prepare(
-      "INSERT INTO pending_commands VALUES(?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET command=excluded.command,expires_at=excluded.expires_at",
-    ).run(
-      tenantId,
-      JSON.stringify({
-        kind: "block",
-        ...times,
-        reason: reason.join(" ") || "Nicht verfügbar",
-        code,
-      }),
-      Date.now() + 10 * 60000,
-    );
-    reply = `Sperrzeit: ${localWindow(times.start, times.end, approvedProfile(db, tenantId).timezone)}. Mit „Ja ${code}“ bestätigen.`;
+    await db
+      .prepare(
+        "INSERT INTO pending_commands VALUES(?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET command=excluded.command,expires_at=excluded.expires_at",
+      )
+      .run(
+        tenantId,
+        JSON.stringify({
+          kind: "block",
+          ...times,
+          reason: reason.join(" ") || "Nicht verfügbar",
+          code,
+        }),
+        Date.now() + 10 * 60000,
+      );
+    reply = `Sperrzeit: ${localWindow(times.start, times.end, (await approvedProfile(db, tenantId)).timezone)}. Mit „Ja ${code}“ bestätigen.`;
   } else if (/^ja\s+[\da-f-]{8}$/i.test(input)) {
-    const pending = db
+    const pending = await db
       .prepare("SELECT * FROM pending_commands WHERE tenant_id=?")
       .get(tenantId);
     if (!pending || pending.expires_at < Date.now())
@@ -705,14 +710,17 @@ export function ownerCommand(db, tenantId, rawText, source = "simulation") {
     if (input.slice(3).toLowerCase() !== command.code)
       fail(422, "Der Bestätigungscode passt nicht zur Änderung.");
     if (command.kind === "callback")
-      reply = changeCallback(db, tenantId, command.id, command.status).notice;
+      reply = (await changeCallback(db, tenantId, command.id, command.status))
+        .notice;
     else {
-      const block = createBlock(db, tenantId, command);
-      reply = `Sperrzeit gespeichert: ${localWindow(block.start, block.end, approvedProfile(db, tenantId).timezone)}.`;
+      const block = await createBlock(db, tenantId, command);
+      reply = `Sperrzeit gespeichert: ${localWindow(block.start, block.end, (await approvedProfile(db, tenantId)).timezone)}.`;
     }
-    db.prepare("DELETE FROM pending_commands WHERE tenant_id=?").run(tenantId);
+    await db
+      .prepare("DELETE FROM pending_commands WHERE tenant_id=?")
+      .run(tenantId);
   } else if (lower === "profil") {
-    const profile = getProfile(db, tenantId);
+    const profile = await getProfile(db, tenantId);
     reply = `Profilentwurf ${profile.version}:\n${Object.entries(profileLabels)
       .map(([field, label]) => `${label}: ${profile.draft[field] || "fehlt"}`)
       .join(
@@ -722,7 +730,7 @@ export function ownerCommand(db, tenantId, rawText, source = "simulation") {
     reply =
       "Ich verwalte Ihren Betrieb. Senden Sie „Profil: Leistungen = Reparaturen“, „Profil“, „Rückrufe“, „Verfügbarkeit YYYY-MM-DD“ oder „Sperren START_ISO ENDE_ISO Grund“. Profiländerungen werden erst nach „Freigeben VERSION“ aktiv. Für Sprachnachrichten: Mit „Sprachnachrichten erlauben“ stimmen Sie der Übertragung an ElevenLabs zur Transkription zu. „Sprachnachrichten widerrufen“ beendet diese Zustimmung. Dies ist ein regelbasierter Assistent.";
   }
-  addMessage(db, tenantId, "assistant", reply, source);
+  await addMessage(db, tenantId, "assistant", reply, source);
   return { reply };
 }
 
@@ -798,8 +806,8 @@ function faqAnswer(question, faqs) {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function reception(db, tenantId, input) {
-  const profile = approvedProfile(db, tenantId);
+export async function reception(db, tenantId, input) {
+  const profile = await approvedProfile(db, tenantId);
   const question = text(input.question, "Anliegen", 4000);
   const lower = question.toLowerCase();
   let fact;
@@ -829,7 +837,7 @@ export function reception(db, tenantId, input) {
         lower,
       ));
   if (callbackIntent && (input.start || input.end)) {
-    callback = createCallback(
+    callback = await createCallback(
       db,
       tenantId,
       { ...input, reason: question },
@@ -866,20 +874,22 @@ export function reception(db, tenantId, input) {
     status: "completed",
     createdAt: now(),
   };
-  db.prepare("INSERT INTO calls VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(
-    call.id,
-    tenantId,
-    null,
-    call.callerName,
-    call.callerPhone,
-    question,
-    call.summary,
-    JSON.stringify(call.data),
-    "simulation",
-    "completed",
-    call.createdAt,
-  );
-  queueDelivery(db, tenantId, "summary", {
+  await db
+    .prepare("INSERT INTO calls VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+    .run(
+      call.id,
+      tenantId,
+      null,
+      call.callerName,
+      call.callerPhone,
+      question,
+      call.summary,
+      JSON.stringify(call.data),
+      "simulation",
+      "completed",
+      call.createdAt,
+    );
+  await queueDelivery(db, tenantId, "summary", {
     callId: call.id,
     summary: call.summary,
   });

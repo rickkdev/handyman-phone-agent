@@ -1,6 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { openPostgres, postgresTransaction } from "./postgres.mjs";
 
-export function openDatabase(path) {
+function openSqliteDatabase(path) {
   const db = new DatabaseSync(path);
   const version = db.prepare("PRAGMA user_version").get().user_version;
   if (version > 2) {
@@ -11,7 +13,7 @@ export function openDatabase(path) {
     db.exec(
       "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;",
     );
-    transaction(db, () => {
+    sqliteTransaction(db, () => {
       db.exec(`
     CREATE TABLE IF NOT EXISTS businesses (
       id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_phone TEXT NOT NULL UNIQUE,
@@ -147,6 +149,11 @@ export function openDatabase(path) {
     `);
       }
     });
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS rate_limits (key_hash TEXT PRIMARY KEY, reset_at INTEGER NOT NULL, count INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS webhook_inbox (provider TEXT NOT NULL,event_id TEXT NOT NULL,digest TEXT NOT NULL,lease_token TEXT,lease_until INTEGER,completed INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(provider,event_id));
+      CREATE TABLE IF NOT EXISTS job_leases (name TEXT PRIMARY KEY,lease_token TEXT,lease_until INTEGER,last_started_at TEXT,last_finished_at TEXT,last_result TEXT);
+    `);
     return db;
   } catch (error) {
     db.close();
@@ -154,7 +161,7 @@ export function openDatabase(path) {
   }
 }
 
-export function transaction(db, fn) {
+function sqliteTransaction(db, fn) {
   db.exec("BEGIN IMMEDIATE");
   try {
     const result = fn();
@@ -163,5 +170,42 @@ export function transaction(db, fn) {
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
+  }
+}
+
+const sqliteContext = new AsyncLocalStorage();
+const sqliteQueues = new WeakMap();
+
+export async function openDatabase(path) {
+  return /^postgres(?:ql)?:/.test(path)
+    ? openPostgres(path)
+    : openSqliteDatabase(path);
+}
+
+export async function transaction(db, fn) {
+  if (db.dialect === "postgres") return postgresTransaction(db, fn);
+  if (sqliteContext.getStore() === db) return fn();
+  const previous = sqliteQueues.get(db) || Promise.resolve();
+  let release;
+  const next = new Promise((resolve) => {
+    release = resolve;
+  });
+  sqliteQueues.set(db, next);
+  await previous;
+  try {
+    return await sqliteContext.run(db, async () => {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const result = await fn();
+        db.exec("COMMIT");
+        return result;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    });
+  } finally {
+    release();
+    if (sqliteQueues.get(db) === next) sqliteQueues.delete(db);
   }
 }

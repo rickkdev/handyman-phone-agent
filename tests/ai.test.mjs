@@ -21,14 +21,14 @@ const result = (patch = { services: "Heizungswartung" }, extra = {}) => ({
   contradictions: [],
   ...extra,
 });
-function fixture(t) {
-  const db = openDatabase(":memory:");
+async function fixture(t) {
+  const db = (await openDatabase(":memory:"));
   t.after(() => db.close());
-  const owner = register(db, {
+  const owner = (await register(db, {
     businessName: "Fiktiver Prüfbetrieb",
     phone: "+4917000001111",
     password: "synthetisches-test-passwort",
-  });
+  }));
   return { db, id: owner.user.id };
 }
 function provider(output, options = {}) {
@@ -53,13 +53,13 @@ function provider(output, options = {}) {
 }
 
 test("AI extraction uses only a transient inline assistant, persists a draft, then deletes only its new chat", async (t) => {
-  const { db, id } = fixture(t),
+  const { db, id } = (await fixture(t)),
     fake = provider(result());
   const extracted = await extractWithAI(db, config, id, input, fake.fetcher);
   assert.equal(extracted.mode, "vapi_ai");
   assert.equal(extracted.applied, true);
-  assert.equal(getProfile(db, id).draft.services, "Heizungswartung");
-  assert.equal(getProfile(db, id).approved, null);
+  assert.equal((await getProfile(db, id)).draft.services, "Heizungswartung");
+  assert.equal((await getProfile(db, id)).approved, null);
   assert.equal(extracted.cleanup.status, "deleted");
   const request = JSON.parse(fake.requests[0].init.body);
   assert.deepEqual(Object.keys(request).sort(), [
@@ -81,27 +81,27 @@ test("AI extraction uses only a transient inline assistant, persists a draft, th
 });
 
 test("AI extraction requires explicit transfer consent and credentials before provider work", async (t) => {
-  const { db, id } = fixture(t);
+  const { db, id } = (await fixture(t));
   let called = false;
   const neverFetch = async () => {
     called = true;
     throw Error("Must not fetch");
   };
   await assert.rejects(
-    () =>
+    async () =>
       extractWithAI(db, config, id, { ...input, consent: false }, neverFetch),
     (error) => error.status === 422,
   );
   await assert.rejects(
-    () => extractWithAI(db, { credentials: {} }, id, input, neverFetch),
+    async () => extractWithAI(db, { credentials: {} }, id, input, neverFetch),
     (error) => error.status === 503 && /VAPI_API_KEY/.test(error.message),
   );
   assert.equal(called, false);
-  assert.equal(getProfile(db, id).version, 1);
+  assert.equal((await getProfile(db, id)).version, 1);
 });
 
 test("contradictory AI output returns clarification without applying any fields", async (t) => {
-  const { db, id } = fixture(t),
+  const { db, id } = (await fixture(t)),
     fake = provider(
       result(
         { services: "Sanitär" },
@@ -113,13 +113,13 @@ test("contradictory AI output returns clarification without applying any fields"
   const extracted = await extractWithAI(db, config, id, input, fake.fetcher);
   assert.equal(extracted.applied, false);
   assert.equal(extracted.version, 1);
-  assert.equal(getProfile(db, id).draft.services, "");
+  assert.equal((await getProfile(db, id)).draft.services, "");
   assert.equal(extracted.contradictions.length, 1);
   assert.equal(extracted.cleanup.status, "deleted");
 });
 
 test("invalid AI JSON or unexpected profile fields never change knowledge and still delete their new chats", async (t) => {
-  const { db, id } = fixture(t);
+  const { db, id } = (await fixture(t));
   for (const output of [
     "not json",
     result({ tenant_id: "other-business" }),
@@ -129,30 +129,30 @@ test("invalid AI JSON or unexpected profile fields never change knowledge and st
   ]) {
     const fake = provider(output);
     await assert.rejects(
-      () => extractWithAI(db, config, id, input, fake.fetcher),
+      async () => extractWithAI(db, config, id, input, fake.fetcher),
       (error) => error.status === 502,
     );
-    assert.equal(getProfile(db, id).version, 1);
+    assert.equal((await getProfile(db, id)).version, 1);
     assert.equal(fake.requests.at(-1).init.method, "DELETE");
   }
 });
 
 test("failed cleanup leaves the persisted draft intact and creates a durable blocked cleanup job", async (t) => {
-  const { db, id } = fixture(t),
+  const { db, id } = (await fixture(t)),
     fake = provider(result(), { deleteStatus: 503 });
   const extracted = await extractWithAI(db, config, id, input, fake.fetcher);
   assert.equal(extracted.cleanup.status, "pending");
-  assert.equal(getProfile(db, id).draft.services, "Heizungswartung");
-  const job = db.prepare("SELECT * FROM outbox WHERE tenant_id=?").get(id);
+  assert.equal((await getProfile(db, id)).draft.services, "Heizungswartung");
+  const job = (await db.prepare("SELECT * FROM outbox WHERE tenant_id=?").get(id));
   assert.equal(job.kind, "chat_cleanup");
   assert.equal(job.state, "blocked");
   assert.equal(JSON.parse(job.payload).providerChatId, fake.chatId);
 });
 
 test("provider rejection exposes a German integration error without leaking provider body or changing data", async (t) => {
-  const { db, id } = fixture(t);
+  const { db, id } = (await fixture(t));
   await assert.rejects(
-    () =>
+    async () =>
       extractWithAI(
         db,
         config,
@@ -163,27 +163,27 @@ test("provider rejection exposes a German integration error without leaking prov
       ),
     (error) => error.status === 503 && !error.message.includes("secret"),
   );
-  assert.equal(getProfile(db, id).version, 1);
+  assert.equal((await getProfile(db, id)).version, 1);
 });
 
 test("AI calendar output rejects coerced arrays and unexpected nested fields before persistence", async (t) => {
-  const { db, id } = fixture(t);
+  const { db, id } = (await fixture(t));
   for (const calendarHours of [
     { days: [2, 4], start: ["10:00"], end: ["11:00"] },
     { days: [2, 4], start: "10:00", end: "11:00", unrecognized: "wrong" },
   ]) {
     const fake = provider(result({ calendarHours }));
     await assert.rejects(
-      () => extractWithAI(db, config, id, input, fake.fetcher),
+      async () => extractWithAI(db, config, id, input, fake.fetcher),
       (error) => error.status === 502,
     );
-    assert.equal(getProfile(db, id).version, 1);
+    assert.equal((await getProfile(db, id)).version, 1);
     assert.equal(fake.requests.at(-1).init.method, "DELETE");
   }
 });
 
 test("an HTTP profile edit during AI inference wins and the stale AI result is discarded", async (t) => {
-  const app = createApp({
+  const app = (await createApp({
     ...config,
     databasePath: ":memory:",
     port: 0,
@@ -191,7 +191,7 @@ test("an HTTP profile edit during AI inference wins and the stale AI result is d
     whatsappEnabled: false,
     publicOrigin: "",
     production: false,
-  });
+  }));
   const origin = await app.listen(0);
   t.after(() => app.close());
   const realFetch = globalThis.fetch;
@@ -248,7 +248,7 @@ test("an HTTP profile edit during AI inference wins and the stale AI result is d
   const response = await inference;
   assert.equal(response.status, 409);
   assert.equal(
-    getProfile(app.db, owner.user.id).draft.services,
+    (await getProfile(app.db, owner.user.id)).draft.services,
     "Vom Inhaber korrigiert",
   );
   assert.equal(fake.requests.at(-1).init.method, "DELETE");

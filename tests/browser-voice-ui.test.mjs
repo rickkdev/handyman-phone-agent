@@ -39,7 +39,7 @@ function fixture({ microphone, createSession } = {}) {
 
 test("microphone denial reports an actionable error without creating a call", async () => {
   let created = false;
-  const f = fixture({ microphone: async () => { throw Object.assign(new Error("denied"), { name: "NotAllowedError" }); }, createSession: async () => { created = true; } });
+  const f = (await fixture({ microphone: async () => { throw Object.assign(new Error("denied"), { name: "NotAllowedError" }); }, createSession: async () => { created = true; } }));
   await tick();
   assert.equal(created, false);
   assert.equal(f.states.at(-1).state, "error");
@@ -49,7 +49,7 @@ test("microphone denial reports an actionable error without creating a call", as
 });
 
 test("ending an active conversation releases microphone, socket and audio", async () => {
-  const f = fixture();
+  const f = (await fixture());
   await tick();
   const socket = f.sockets[0];
   socket.onopen();
@@ -69,7 +69,7 @@ test("ending an active conversation releases microphone, socket and audio", asyn
 test("closing while microphone permission is pending stops a late stream", async () => {
   let resolve;
   const permission = new Promise((done) => { resolve = done; });
-  const f = fixture({ microphone: () => permission });
+  const f = (await fixture({ microphone: () => permission }));
   await tick();
   f.call.stop();
   resolve(f.stream);
@@ -82,7 +82,7 @@ test("closing while microphone permission is pending stops a late stream", async
 test("closing while the server connects ends the late session without opening audio", async () => {
   let resolve;
   const pending = new Promise((done) => { resolve = done; });
-  const f = fixture({ createSession: () => pending });
+  const f = (await fixture({ createSession: () => pending }));
   await tick();
   f.call.stop();
   resolve({ id: "late-call" });
@@ -93,7 +93,7 @@ test("closing while the server connects ends the late session without opening au
 });
 
 test("provider errors release the microphone and show retryable failure", async () => {
-  const f = fixture();
+  const f = (await fixture());
   await tick();
   f.sockets[0].onerror();
   assert.equal(f.track.stopped, true);
@@ -103,7 +103,7 @@ test("provider errors release the microphone and show retryable failure", async 
 });
 
 test("server setup errors release a granted microphone", async () => {
-  const f = fixture({ createSession: async () => { throw new Error("Der Vapi-Zugang fehlt."); } });
+  const f = (await fixture({ createSession: async () => { throw new Error("Der Vapi-Zugang fehlt."); } }));
   await tick();
   assert.equal(f.track.stopped, true);
   assert.equal(f.audio.closed, true);

@@ -1,3 +1,4 @@
+import { transaction } from "./db.mjs";
 import { randomUUID } from "node:crypto";
 import { fail, phone } from "./domain.mjs";
 
@@ -26,8 +27,8 @@ const statusRank = {
 const messageIdPattern = /^[A-Za-z0-9_-]{1,100}$/;
 const channelAddressPattern = /^whatsapp:\+[1-9]\d{7,14}$/;
 
-export function initializeDelivery(db) {
-  db.exec(`
+export async function initializeDelivery(db) {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS delivery_preferences (
       tenant_id TEXT PRIMARY KEY REFERENCES businesses(id),
       allowed INTEGER NOT NULL DEFAULT 0 CHECK(allowed IN (0,1)),
@@ -49,21 +50,29 @@ export function initializeDelivery(db) {
     );
     CREATE INDEX IF NOT EXISTS delivery_attempt_due ON delivery_attempts(next_attempt_at);
   `);
-  if (!db.prepare("PRAGMA table_info(delivery_attempts)").all().some((column) => column.name === "recipient_address"))
-    db.exec("ALTER TABLE delivery_attempts ADD COLUMN recipient_address TEXT");
+  if (
+    !(await db.prepare("PRAGMA table_info(delivery_attempts)").all()).some(
+      (column) => column.name === "recipient_address",
+    )
+  )
+    await db.exec(
+      "ALTER TABLE delivery_attempts ADD COLUMN recipient_address TEXT",
+    );
 }
 
-export function recordInbound(db, tenantId, at = Date.now()) {
-  db.prepare(
-    `INSERT INTO delivery_preferences(tenant_id,last_inbound_at,updated_at)
+export async function recordInbound(db, tenantId, at = Date.now()) {
+  await db
+    .prepare(
+      `INSERT INTO delivery_preferences(tenant_id,last_inbound_at,updated_at)
     VALUES(?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET
     last_inbound_at=MAX(COALESCE(last_inbound_at,0),excluded.last_inbound_at),
     updated_at=excluded.updated_at`,
-  ).run(tenantId, at, at);
+    )
+    .run(tenantId, at, at);
 }
 
-export function deliveryPreferences(db, tenantId, at = Date.now()) {
-  const preference = db
+export async function deliveryPreferences(db, tenantId, at = Date.now()) {
+  const preference = await db
     .prepare("SELECT * FROM delivery_preferences WHERE tenant_id=?")
     .get(tenantId);
   return {
@@ -78,85 +87,141 @@ export function deliveryPreferences(db, tenantId, at = Date.now()) {
   };
 }
 
-export function preferencesFor(db, tenantId, at = Date.now()) {
-  const preference = deliveryPreferences(db, tenantId, at);
+export async function preferencesFor(db, tenantId, at = Date.now()) {
+  const preference = await deliveryPreferences(db, tenantId, at);
   return { ...preference, optedIn: preference.allowed };
 }
 
-export function whatsappRecipient(db, tenantId) {
-  return db.prepare(`SELECT COALESCE(r.phone,b.owner_phone) AS phone,
+export async function whatsappRecipient(db, tenantId) {
+  return await db
+    .prepare(
+      `SELECT COALESCE(r.phone,b.owner_phone) AS phone,
     CASE WHEN r.phone IS NULL THEN b.phone_verified ELSE r.verified END AS verified
-    FROM businesses b LEFT JOIN whatsapp_recipients r ON r.tenant_id=b.id WHERE b.id=?`).get(tenantId);
+    FROM businesses b LEFT JOIN whatsapp_recipients r ON r.tenant_id=b.id WHERE b.id=?`,
+    )
+    .get(tenantId);
 }
 
-export function changeWhatsappRecipient(db, tenantId, value) {
-  const recipient = phone(value);
-  const current = whatsappRecipient(db, tenantId);
-  if (recipient === current.phone) return { phone: recipient, changed: false };
-  const duplicate = db.prepare(`SELECT b.id FROM businesses b
+export async function changeWhatsappRecipient(db, tenantId, value) {
+  return transaction(db, async () => {
+    const recipient = phone(value);
+    const current = await whatsappRecipient(db, tenantId);
+    if (recipient === current.phone)
+      return { phone: recipient, changed: false };
+    const duplicate = await db
+      .prepare(
+        `SELECT b.id FROM businesses b
     LEFT JOIN whatsapp_recipients r ON r.tenant_id=b.id
-    WHERE b.id<>? AND (b.owner_phone=? OR r.phone=?)`).get(tenantId, recipient, recipient);
-  if (duplicate) fail(409, "Diese WhatsApp-Nummer ist bereits einem anderen Konto zugeordnet.");
-  if (db.prepare("SELECT id FROM outbox WHERE tenant_id=? AND kind IN ('summary','whatsapp_reply') AND state='sending'").get(tenantId))
-    fail(409, "Eine WhatsApp-Übergabe läuft. Bitte nach deren Abschluss die Nummer ändern.");
-  const link = db.prepare("SELECT sender FROM whatsapp_links WHERE tenant_id=?").get(tenantId);
-  if (current.verified === 1 && link?.sender === `whatsapp:${current.phone}`)
-    db.prepare(`UPDATE delivery_attempts SET recipient_address=? WHERE recipient_address IS NULL
+    WHERE b.id<>? AND (b.owner_phone=? OR r.phone=?)`,
+      )
+      .get(tenantId, recipient, recipient);
+    if (duplicate)
+      fail(
+        409,
+        "Diese WhatsApp-Nummer ist bereits einem anderen Konto zugeordnet.",
+      );
+    if (
+      await db
+        .prepare(
+          "SELECT id FROM outbox WHERE tenant_id=? AND kind IN ('summary','whatsapp_reply') AND state='sending'",
+        )
+        .get(tenantId)
+    )
+      fail(
+        409,
+        "Eine WhatsApp-Übergabe läuft. Bitte nach deren Abschluss die Nummer ändern.",
+      );
+    const link = await db
+      .prepare("SELECT sender FROM whatsapp_links WHERE tenant_id=?")
+      .get(tenantId);
+    if (current.verified === 1 && link?.sender === `whatsapp:${current.phone}`)
+      await db
+        .prepare(
+          `UPDATE delivery_attempts SET recipient_address=? WHERE recipient_address IS NULL
       AND (attempts>0 OR provider_message_id IS NOT NULL)
-      AND outbox_id IN (SELECT id FROM outbox WHERE tenant_id=?)`).run(link.sender, tenantId);
-  db.prepare(`INSERT INTO whatsapp_recipients VALUES(?,?,0)
-    ON CONFLICT(tenant_id) DO UPDATE SET phone=excluded.phone,verified=0`).run(tenantId, recipient);
-  db.prepare("DELETE FROM whatsapp_links WHERE tenant_id=?").run(tenantId);
-  db.prepare("DELETE FROM link_codes WHERE tenant_id=?").run(tenantId);
-  db.prepare("DELETE FROM delivery_preferences WHERE tenant_id=?").run(tenantId);
-  db.prepare("DELETE FROM voice_consents WHERE tenant_id=?").run(tenantId);
-  db.prepare("DELETE FROM pending_commands WHERE tenant_id=?").run(tenantId);
-  db.prepare(`UPDATE outbox SET state='suppressed',detail=? WHERE tenant_id=?
-    AND kind IN ('summary','whatsapp_reply') AND state IN ('blocked','ready','retry','failed','undelivered')`)
-    .run("Empfängernummer geändert. Alter Auftrag wird nicht erneut versendet.", tenantId);
-  return { phone: recipient, changed: true };
+      AND outbox_id IN (SELECT id FROM outbox WHERE tenant_id=?)`,
+        )
+        .run(link.sender, tenantId);
+    await db
+      .prepare(
+        `INSERT INTO whatsapp_recipients VALUES(?,?,0)
+    ON CONFLICT(tenant_id) DO UPDATE SET phone=excluded.phone,verified=0`,
+      )
+      .run(tenantId, recipient);
+    await db
+      .prepare("DELETE FROM whatsapp_links WHERE tenant_id=?")
+      .run(tenantId);
+    await db.prepare("DELETE FROM link_codes WHERE tenant_id=?").run(tenantId);
+    await db
+      .prepare("DELETE FROM delivery_preferences WHERE tenant_id=?")
+      .run(tenantId);
+    await db
+      .prepare("DELETE FROM voice_consents WHERE tenant_id=?")
+      .run(tenantId);
+    await db
+      .prepare("DELETE FROM pending_commands WHERE tenant_id=?")
+      .run(tenantId);
+    await db
+      .prepare(
+        `UPDATE outbox SET state='suppressed',detail=? WHERE tenant_id=?
+    AND kind IN ('summary','whatsapp_reply') AND state IN ('blocked','ready','retry','failed','undelivered')`,
+      )
+      .run(
+        "Empfängernummer geändert. Alter Auftrag wird nicht erneut versendet.",
+        tenantId,
+      );
+    return { phone: recipient, changed: true };
+  });
 }
 
-export function handleConsent(db, tenantId, text, at = Date.now()) {
-  const command =
-    typeof text === "string" ? text.trim().toLocaleLowerCase("de-DE") : "";
-  if (["benachrichtigungen erlauben", "start"].includes(command)) {
-    db.prepare(
-      `INSERT INTO delivery_preferences(tenant_id,allowed,consent_at,updated_at)
+export async function handleConsent(db, tenantId, text, at = Date.now()) {
+  return transaction(db, async () => {
+    const command =
+      typeof text === "string" ? text.trim().toLocaleLowerCase("de-DE") : "";
+    if (["benachrichtigungen erlauben", "start"].includes(command)) {
+      await db
+        .prepare(
+          `INSERT INTO delivery_preferences(tenant_id,allowed,consent_at,updated_at)
       VALUES(?,1,?,?) ON CONFLICT(tenant_id) DO UPDATE SET
       allowed=1,consent_at=excluded.consent_at,updated_at=excluded.updated_at`,
-    ).run(tenantId, at, at);
-    return {
-      reply:
-        "WhatsApp-Benachrichtigungen sind erlaubt. Senden Sie STOP, um sie zu stoppen. Anrufdetails bleiben im geschützten Dashboard.",
-    };
-  }
-  if (["stop", "stopp", "benachrichtigungen stoppen"].includes(command)) {
-    db.prepare(
-      `INSERT INTO delivery_preferences(tenant_id,allowed,revoked_at,updated_at)
+        )
+        .run(tenantId, at, at);
+      return {
+        reply:
+          "WhatsApp-Benachrichtigungen sind erlaubt. Senden Sie STOP, um sie zu stoppen. Anrufdetails bleiben im geschützten Dashboard.",
+      };
+    }
+    if (["stop", "stopp", "benachrichtigungen stoppen"].includes(command)) {
+      await db
+        .prepare(
+          `INSERT INTO delivery_preferences(tenant_id,allowed,revoked_at,updated_at)
       VALUES(?,0,?,?) ON CONFLICT(tenant_id) DO UPDATE SET
       allowed=0,revoked_at=excluded.revoked_at,updated_at=excluded.updated_at`,
-    ).run(tenantId, at, at);
-    db.prepare(
-      `UPDATE outbox SET state='suppressed',detail=? WHERE tenant_id=?
+        )
+        .run(tenantId, at, at);
+      await db
+        .prepare(
+          `UPDATE outbox SET state='suppressed',detail=? WHERE tenant_id=?
       AND kind='summary' AND state IN ('blocked','ready','retry')`,
-    ).run(
-      "Benachrichtigung nach Widerruf unterdrückt. Kein automatischer Neuversand.",
-      tenantId,
-    );
-    return {
-      reply:
-        "WhatsApp-Benachrichtigungen sind gestoppt. Gespeicherte Anrufe bleiben im Dashboard. Mit „Benachrichtigungen erlauben“ können Sie neue Benachrichtigungen erlauben.",
-    };
-  }
-  if (command === "benachrichtigungen") {
-    return {
-      reply: deliveryPreferences(db, tenantId, at).allowed
-        ? "WhatsApp-Benachrichtigungen sind erlaubt. STOP stoppt neue Benachrichtigungen."
-        : "WhatsApp-Benachrichtigungen sind nicht erlaubt. Senden Sie „Benachrichtigungen erlauben“, um zuzustimmen.",
-    };
-  }
-  return null;
+        )
+        .run(
+          "Benachrichtigung nach Widerruf unterdrückt. Kein automatischer Neuversand.",
+          tenantId,
+        );
+      return {
+        reply:
+          "WhatsApp-Benachrichtigungen sind gestoppt. Gespeicherte Anrufe bleiben im Dashboard. Mit „Benachrichtigungen erlauben“ können Sie neue Benachrichtigungen erlauben.",
+      };
+    }
+    if (command === "benachrichtigungen") {
+      return {
+        reply: (await deliveryPreferences(db, tenantId, at)).allowed
+          ? "WhatsApp-Benachrichtigungen sind erlaubt. STOP stoppt neue Benachrichtigungen."
+          : "WhatsApp-Benachrichtigungen sind nicht erlaubt. Senden Sie „Benachrichtigungen erlauben“, um zuzustimmen.",
+      };
+    }
+    return null;
+  });
 }
 
 function safeCode(value) {
@@ -167,109 +232,135 @@ function advances(current, next) {
   return statusRank[next] > (statusRank[current] ?? -1);
 }
 
-function receiptMatches(db, item, receipt) {
-  const attempt = db.prepare("SELECT recipient_address FROM delivery_attempts WHERE outbox_id=?").get(item.id);
-  if (attempt?.recipient_address) return receipt.to_address === attempt.recipient_address;
-  const recipient = whatsappRecipient(db, item.tenant_id);
-  const link = db
+async function receiptMatches(db, item, receipt) {
+  const attempt = await db
     .prepare(
-      "SELECT sender FROM whatsapp_links WHERE tenant_id=?",
+      "SELECT recipient_address FROM delivery_attempts WHERE outbox_id=?",
     )
+    .get(item.id);
+  if (attempt?.recipient_address)
+    return receipt.to_address === attempt.recipient_address;
+  const recipient = await whatsappRecipient(db, item.tenant_id);
+  const link = await db
+    .prepare("SELECT sender FROM whatsapp_links WHERE tenant_id=?")
     .get(item.tenant_id);
-  return recipient?.verified === 1 && link?.sender === `whatsapp:${recipient.phone}` && receipt.to_address === link.sender;
+  return (
+    recipient?.verified === 1 &&
+    link?.sender === `whatsapp:${recipient.phone}` &&
+    receipt.to_address === link.sender
+  );
 }
 
-function applyReceipt(db, item, receipt, at) {
+async function applyReceipt(db, item, receipt, at) {
   if (
-    !receiptMatches(db, item, receipt) ||
+    !(await receiptMatches(db, item, receipt)) ||
     !advances(item.state, receipt.status)
   )
     return false;
-  db.prepare("UPDATE outbox SET state=?,detail=? WHERE id=?").run(
-    receipt.status,
-    receipt.error_code
-      ? `Anbieterfehler ${receipt.error_code}.`
-      : "Zustellstatus vom signaturgeprüften Anbieter.",
-    item.id,
-  );
-  db.prepare(
-    `UPDATE delivery_attempts SET provider_status=?,last_error_code=?,updated_at=?
+  await db
+    .prepare("UPDATE outbox SET state=?,detail=? WHERE id=?")
+    .run(
+      receipt.status,
+      receipt.error_code
+        ? `Anbieterfehler ${receipt.error_code}.`
+        : "Zustellstatus vom signaturgeprüften Anbieter.",
+      item.id,
+    );
+  await db
+    .prepare(
+      `UPDATE delivery_attempts SET provider_status=?,last_error_code=?,updated_at=?
     WHERE outbox_id=?`,
-  ).run(receipt.status, receipt.error_code, at, item.id);
+    )
+    .run(receipt.status, receipt.error_code, at, item.id);
   return true;
 }
 
-export function deliveryStatus(db, params, at = Date.now()) {
-  const messageId = params.MessageSid;
-  const status = params.MessageStatus;
-  if (typeof messageId !== "string" || !messageIdPattern.test(messageId))
-    fail(400, "Ungültige Nachrichten-ID.");
-  if (!providerStatuses.has(status)) fail(400, "Unbekannter Zustellstatus.");
-  if (
-    !channelAddressPattern.test(params.From || "") ||
-    !channelAddressPattern.test(params.To || "")
-  )
-    fail(400, "Ungültige WhatsApp-Zustelladressen.");
-  const attempt = db.prepare("SELECT recipient_address FROM delivery_attempts WHERE provider_message_id=?").get(messageId);
-  if (attempt?.recipient_address && attempt.recipient_address !== params.To)
-    fail(403, "Die Zustelladresse stimmt nicht mit dem ursprünglichen Auftrag überein.");
-  const previous = db
-    .prepare("SELECT * FROM delivery_receipts WHERE provider_message_id=?")
-    .get(messageId);
-  if (
-    previous &&
-    (previous.from_address !== params.From || previous.to_address !== params.To)
-  )
-    fail(403, "Die Zustelladressen stimmen nicht überein.");
-  if (!previous || advances(previous.status, status)) {
-    db.prepare(
-      `INSERT INTO delivery_receipts VALUES(?,?,?,?,?,?)
+export async function deliveryStatus(db, params, at = Date.now()) {
+  return transaction(db, async () => {
+    const messageId = params.MessageSid;
+    const status = params.MessageStatus;
+    if (typeof messageId !== "string" || !messageIdPattern.test(messageId))
+      fail(400, "Ungültige Nachrichten-ID.");
+    if (!providerStatuses.has(status)) fail(400, "Unbekannter Zustellstatus.");
+    if (
+      !channelAddressPattern.test(params.From || "") ||
+      !channelAddressPattern.test(params.To || "")
+    )
+      fail(400, "Ungültige WhatsApp-Zustelladressen.");
+    const attempt = await db
+      .prepare(
+        "SELECT recipient_address FROM delivery_attempts WHERE provider_message_id=?",
+      )
+      .get(messageId);
+    if (attempt?.recipient_address && attempt.recipient_address !== params.To)
+      fail(
+        403,
+        "Die Zustelladresse stimmt nicht mit dem ursprünglichen Auftrag überein.",
+      );
+    const previous = await db
+      .prepare("SELECT * FROM delivery_receipts WHERE provider_message_id=?")
+      .get(messageId);
+    if (
+      previous &&
+      (previous.from_address !== params.From ||
+        previous.to_address !== params.To)
+    )
+      fail(403, "Die Zustelladressen stimmen nicht überein.");
+    if (!previous || advances(previous.status, status)) {
+      await db
+        .prepare(
+          `INSERT INTO delivery_receipts VALUES(?,?,?,?,?,?)
       ON CONFLICT(provider_message_id) DO UPDATE SET status=excluded.status,
       error_code=excluded.error_code,received_at=excluded.received_at`,
-    ).run(
-      messageId,
-      status,
-      safeCode(params.ErrorCode),
-      params.From,
-      params.To,
-      at,
-    );
-  }
-  const item = db
-    .prepare(
-      `SELECT o.* FROM outbox o JOIN delivery_attempts a ON a.outbox_id=o.id
+        )
+        .run(
+          messageId,
+          status,
+          safeCode(params.ErrorCode),
+          params.From,
+          params.To,
+          at,
+        );
+    }
+    const item = await db
+      .prepare(
+        `SELECT o.* FROM outbox o JOIN delivery_attempts a ON a.outbox_id=o.id
     WHERE a.provider_message_id=?`,
-    )
-    .get(messageId);
-  if (!item) return { accepted: true, matched: false };
-  const receipt = db
-    .prepare("SELECT * FROM delivery_receipts WHERE provider_message_id=?")
-    .get(messageId);
-  return {
-    accepted: true,
-    matched:
-      applyReceipt(db, item, receipt, at) || receiptMatches(db, item, receipt),
-  };
+      )
+      .get(messageId);
+    if (!item) return { accepted: true, matched: false };
+    const receipt = await db
+      .prepare("SELECT * FROM delivery_receipts WHERE provider_message_id=?")
+      .get(messageId);
+    return {
+      accepted: true,
+      matched:
+        (await applyReceipt(db, item, receipt, at)) ||
+        (await receiptMatches(db, item, receipt)),
+    };
+  });
 }
 
-function updateWaiting(db, id, state, detail, at = Date.now()) {
-  db.prepare(
-    `UPDATE outbox SET state=?,detail=? WHERE id=?
-    AND state IN ('blocked','ready','retry')`,
-  ).run(state, detail, id);
-  if (state === "blocked")
-    db.prepare(
-      `INSERT INTO delivery_attempts(outbox_id,updated_at) VALUES(?,?)
-    ON CONFLICT(outbox_id) DO UPDATE SET updated_at=excluded.updated_at`,
-    ).run(id, at);
-}
-
-function outgoingMessage(db, config, item, at) {
-  const recipient = whatsappRecipient(db, item.tenant_id);
-  const link = db
+async function updateWaiting(db, id, state, detail, at = Date.now()) {
+  await db
     .prepare(
-      "SELECT sender FROM whatsapp_links WHERE tenant_id=?",
+      `UPDATE outbox SET state=?,detail=? WHERE id=?
+    AND state IN ('blocked','ready','retry')`,
     )
+    .run(state, detail, id);
+  if (state === "blocked")
+    await db
+      .prepare(
+        `INSERT INTO delivery_attempts(outbox_id,updated_at) VALUES(?,?)
+    ON CONFLICT(outbox_id) DO UPDATE SET updated_at=excluded.updated_at`,
+      )
+      .run(id, at);
+}
+
+async function outgoingMessage(db, config, item, at) {
+  const recipient = await whatsappRecipient(db, item.tenant_id);
+  const link = await db
+    .prepare("SELECT sender FROM whatsapp_links WHERE tenant_id=?")
     .get(item.tenant_id);
   if (
     !link ||
@@ -277,7 +368,7 @@ function outgoingMessage(db, config, item, at) {
     link.sender !== `whatsapp:${recipient.phone}`
   )
     return { blocked: "Verifizierte WhatsApp-Inhaberverknüpfung fehlt." };
-  const preference = deliveryPreferences(db, item.tenant_id, at);
+  const preference = await deliveryPreferences(db, item.tenant_id, at);
   let payload;
   try {
     payload = JSON.parse(item.payload);
@@ -293,7 +384,7 @@ function outgoingMessage(db, config, item, at) {
     StatusCallback: `${config.publicOrigin.replace(/\/$/, "")}/webhooks/whatsapp/status`,
   };
   if (item.kind === "summary") {
-    const call = db
+    const call = await db
       .prepare(
         "SELECT source FROM calls WHERE tenant_id=? AND (id=? OR provider_id=?)",
       )
@@ -311,13 +402,13 @@ function outgoingMessage(db, config, item, at) {
       return {
         suppressed: "Simulierter Anruf. Keine echte WhatsApp-Benachrichtigung.",
       };
-    const lifecycleTable = db
+    const lifecycleTable = await db
       .prepare(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='business_access'",
       )
       .get();
     if (lifecycleTable) {
-      const access = db
+      const access = await db
         .prepare("SELECT status FROM business_access WHERE tenant_id=?")
         .get(item.tenant_id);
       if (access?.status !== "active")
@@ -375,7 +466,7 @@ function outgoingMessage(db, config, item, at) {
   return { fields: { ...fields, Body: payload.text } };
 }
 
-function splitReply(db, item, payload, at) {
+async function splitReply(db, item, payload, at) {
   const parts = [];
   let remaining = payload.text;
   while (remaining.length) {
@@ -388,9 +479,8 @@ function splitReply(db, item, payload, at) {
     parts.push(remaining.slice(0, length));
     remaining = remaining.slice(length);
   }
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const changed = db
+  return transaction(db, async () => {
+    const changed = await db
       .prepare(
         `UPDATE outbox SET state='split',detail=? WHERE id=?
       AND state IN ('blocked','ready','retry')`,
@@ -400,34 +490,31 @@ function splitReply(db, item, payload, at) {
         item.id,
       );
     if (changed.changes)
-      parts.forEach((part, index) => {
-        db.prepare(
-          "INSERT INTO outbox(id,tenant_id,kind,payload,state,detail,created_at) VALUES(?,?,?,?,?,?,?)",
-        ).run(
-          randomUUID(),
-          item.tenant_id,
-          "whatsapp_reply",
-          JSON.stringify({
-            sender: payload.sender,
-            text: `(${index + 1}/${parts.length}) ${part}`,
-            parentId: item.id,
-          }),
-          "ready",
-          "Teil einer langen Inhaberantwort. Noch nicht versendet.",
-          new Date(at + index).toISOString(),
-        );
-      });
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+      for (const [index, part] of parts.entries()) {
+        await db
+          .prepare(
+            "INSERT INTO outbox(id,tenant_id,kind,payload,state,detail,created_at) VALUES(?,?,?,?,?,?,?)",
+          )
+          .run(
+            randomUUID(),
+            item.tenant_id,
+            "whatsapp_reply",
+            JSON.stringify({
+              sender: payload.sender,
+              text: `(${index + 1}/${parts.length}) ${part}`,
+              parentId: item.id,
+            }),
+            "ready",
+            "Teil einer langen Inhaberantwort. Noch nicht versendet.",
+            new Date(at + index).toISOString(),
+          );
+      }
+  });
 }
 
-function claim(db, item, at, leaseMs, recipientAddress) {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const changed = db
+async function claim(db, item, at, leaseMs, recipientAddress) {
+  return transaction(db, async () => {
+    const changed = await db
       .prepare(
         `UPDATE outbox SET state='sending',detail=? WHERE id=?
       AND state IN ('blocked','ready','retry')`,
@@ -437,28 +524,25 @@ function claim(db, item, at, leaseMs, recipientAddress) {
         item.id,
       );
     if (!changed.changes) {
-      db.exec("COMMIT");
       return null;
     }
     const token = randomUUID();
-    db.prepare(
-      `INSERT INTO delivery_attempts(outbox_id,attempts,lease_token,lease_until,recipient_address,updated_at)
+    await db
+      .prepare(
+        `INSERT INTO delivery_attempts(outbox_id,attempts,lease_token,lease_until,recipient_address,updated_at)
       VALUES(?,1,?,?,?,?) ON CONFLICT(outbox_id) DO UPDATE SET attempts=attempts+1,
       lease_token=excluded.lease_token,lease_until=excluded.lease_until,
       recipient_address=excluded.recipient_address,updated_at=excluded.updated_at`,
-    ).run(item.id, token, at + leaseMs, recipientAddress, at);
-    const attempt = db
+      )
+      .run(item.id, token, at + leaseMs, recipientAddress, at);
+    const attempt = await db
       .prepare("SELECT * FROM delivery_attempts WHERE outbox_id=?")
       .get(item.id);
-    db.exec("COMMIT");
     return attempt;
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+  });
 }
 
-function finish(
+async function finish(
   db,
   item,
   attempt,
@@ -468,54 +552,63 @@ function finish(
   errorCode = null,
   nextAttemptAt = 0,
 ) {
-  const current = db
-    .prepare("SELECT * FROM delivery_attempts WHERE outbox_id=?")
-    .get(item.id);
-  if (current.lease_token !== attempt.lease_token) return;
-  db.prepare(
-    "UPDATE outbox SET state=?,detail=? WHERE id=? AND state IN ('sending','uncertain')",
-  ).run(state, detail, item.id);
-  db.prepare(
-    `UPDATE delivery_attempts SET lease_token=NULL,lease_until=NULL,
+  return transaction(db, async () => {
+    const current = await db
+      .prepare("SELECT * FROM delivery_attempts WHERE outbox_id=?")
+      .get(item.id);
+    if (current.lease_token !== attempt.lease_token) return;
+    await db
+      .prepare(
+        "UPDATE outbox SET state=?,detail=? WHERE id=? AND state IN ('sending','uncertain')",
+      )
+      .run(state, detail, item.id);
+    await db
+      .prepare(
+        `UPDATE delivery_attempts SET lease_token=NULL,lease_until=NULL,
     last_error_code=?,next_attempt_at=?,updated_at=? WHERE outbox_id=?`,
-  ).run(errorCode, nextAttemptAt, at, item.id);
+      )
+      .run(errorCode, nextAttemptAt, at, item.id);
+  });
 }
 
-function providerAccepted(db, item, attempt, result, at) {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const current = db
+async function providerAccepted(db, item, attempt, result, at) {
+  return transaction(db, async () => {
+    const current = await db
       .prepare("SELECT * FROM delivery_attempts WHERE outbox_id=?")
       .get(item.id);
     if (current.lease_token !== attempt.lease_token) {
-      db.exec("COMMIT");
       return;
     }
-    db.prepare(
-      `UPDATE delivery_attempts SET provider_message_id=?,provider_status=?,
+    await db
+      .prepare(
+        `UPDATE delivery_attempts SET provider_message_id=?,provider_status=?,
       lease_token=NULL,lease_until=NULL,last_error_code=NULL,updated_at=? WHERE outbox_id=?`,
-    ).run(
-      result.sid,
-      providerStatuses.has(result.status) ? result.status : "accepted",
-      at,
-      item.id,
-    );
-    db.prepare(
-      "UPDATE outbox SET state='provider_accepted',detail=? WHERE id=?",
-    ).run(
-      "WhatsApp-Anbieter hat den Auftrag angenommen. Zustellung noch nicht bestätigt.",
-      item.id,
-    );
-    const receipt = db
+      )
+      .run(
+        result.sid,
+        providerStatuses.has(result.status) ? result.status : "accepted",
+        at,
+        item.id,
+      );
+    await db
+      .prepare(
+        "UPDATE outbox SET state='provider_accepted',detail=? WHERE id=?",
+      )
+      .run(
+        "WhatsApp-Anbieter hat den Auftrag angenommen. Zustellung noch nicht bestätigt.",
+        item.id,
+      );
+    const receipt = await db
       .prepare("SELECT * FROM delivery_receipts WHERE provider_message_id=?")
       .get(result.sid);
     if (receipt)
-      applyReceipt(db, { ...item, state: "provider_accepted" }, receipt, at);
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+      await applyReceipt(
+        db,
+        { ...item, state: "provider_accepted" },
+        receipt,
+        at,
+      );
+  });
 }
 
 function deliveryConfiguration(config) {
@@ -566,7 +659,7 @@ export async function processDeliveries(
   };
   if (config.deliveryEnabled !== true) return { ...stats, disabled: true };
   const at = now();
-  const expired = db
+  const expired = await db
     .prepare(
       `UPDATE outbox SET state='uncertain',detail=? WHERE state='sending'
     AND id IN (SELECT outbox_id FROM delivery_attempts WHERE lease_until<=? AND provider_message_id IS NULL)`,
@@ -577,7 +670,7 @@ export async function processDeliveries(
     );
   stats.uncertain += expired.changes;
   const provider = deliveryConfiguration(config);
-  const items = db
+  const items = await db
     .prepare(
       `SELECT o.* FROM outbox o LEFT JOIN delivery_attempts a ON a.outbox_id=o.id
     WHERE o.kind IN ('summary','whatsapp_reply') AND o.state IN ('blocked','ready','retry')
@@ -588,7 +681,7 @@ export async function processDeliveries(
     if (config.deliveryEnabled !== true) break;
     stats.inspected++;
     if (!provider) {
-      updateWaiting(
+      await updateWaiting(
         db,
         item.id,
         "blocked",
@@ -598,13 +691,13 @@ export async function processDeliveries(
       stats.blocked++;
       continue;
     }
-    const outgoing = outgoingMessage(db, config, item, now());
+    const outgoing = await outgoingMessage(db, config, item, now());
     if (outgoing.split) {
-      splitReply(db, item, outgoing.split, now());
+      await splitReply(db, item, outgoing.split, now());
       continue;
     }
     if (outgoing.blocked || outgoing.failed || outgoing.suppressed) {
-      updateWaiting(
+      await updateWaiting(
         db,
         item.id,
         outgoing.suppressed
@@ -618,7 +711,7 @@ export async function processDeliveries(
       stats[outgoing.failed ? "failed" : "blocked"]++;
       continue;
     }
-    const attempt = claim(db, item, now(), 60000, outgoing.fields.To);
+    const attempt = await claim(db, item, now(), 60000, outgoing.fields.To);
     if (!attempt) continue;
     stats.attempted++;
     try {
@@ -648,7 +741,7 @@ export async function processDeliveries(
           (result.to && result.to !== outgoing.fields.To) ||
           (result.from && result.from !== outgoing.fields.From)
         ) {
-          finish(
+          await finish(
             db,
             item,
             attempt,
@@ -659,13 +752,13 @@ export async function processDeliveries(
           stats.uncertain++;
           continue;
         }
-        providerAccepted(db, item, attempt, result, now());
+        await providerAccepted(db, item, attempt, result, now());
         stats.accepted++;
       } else if (response.status === 429) {
         const code = safeCode(result.code);
         const exhausted = attempt.attempts >= 5;
         const delay = Math.min(300000, 1000 * 2 ** (attempt.attempts - 1));
-        finish(
+        await finish(
           db,
           item,
           attempt,
@@ -679,7 +772,7 @@ export async function processDeliveries(
         );
         stats[exhausted ? "failed" : "retried"]++;
       } else if (response.status >= 500) {
-        finish(
+        await finish(
           db,
           item,
           attempt,
@@ -691,7 +784,7 @@ export async function processDeliveries(
         stats.uncertain++;
       } else {
         const code = safeCode(result.code);
-        finish(
+        await finish(
           db,
           item,
           attempt,
@@ -705,7 +798,7 @@ export async function processDeliveries(
         stats.failed++;
       }
     } catch {
-      finish(
+      await finish(
         db,
         item,
         attempt,
@@ -719,96 +812,118 @@ export async function processDeliveries(
   return stats;
 }
 
-export function resolveUncertain(
+export async function resolveUncertain(
   db,
   tenantId,
   outboxId,
   input,
   at = Date.now(),
 ) {
-  const item = db
-    .prepare("SELECT * FROM outbox WHERE id=? AND tenant_id=?")
-    .get(outboxId, tenantId);
-  if (!item) fail(404, "Zustellauftrag nicht gefunden.");
-  if (item.state !== "uncertain")
-    fail(409, "Nur unklare Versandaufträge benötigen diese Prüfung.");
-  if (input?.abandon === true && !input.providerMessageId) {
-    db.prepare("UPDATE outbox SET state='abandoned',detail=? WHERE id=?").run(
-      "Operator hat den unklaren Auftrag ohne erneuten Versand geschlossen.",
-      outboxId,
-    );
-    db.prepare(
-      "UPDATE delivery_attempts SET lease_token=NULL,lease_until=NULL,updated_at=? WHERE outbox_id=?",
-    ).run(at, outboxId);
-    return { state: "abandoned" };
-  }
-  if (
-    typeof input?.providerMessageId !== "string" ||
-    !messageIdPattern.test(input.providerMessageId)
-  )
-    fail(
-      400,
-      "Geprüfte Anbieter-Nachrichten-ID oder ausdrückliches Schließen erforderlich.",
-    );
-  const receipt = db
-    .prepare("SELECT * FROM delivery_receipts WHERE provider_message_id=?")
-    .get(input.providerMessageId);
-  if (!receipt || !receiptMatches(db, item, receipt))
-    fail(
-      409,
-      "Für diese Nachrichten-ID fehlt ein signaturgeprüfter Zustellbeleg an den richtigen Inhaber.",
-    );
-  const assigned = db
-    .prepare(
-      "SELECT outbox_id FROM delivery_attempts WHERE provider_message_id=?",
+  return transaction(db, async () => {
+    const item = await db
+      .prepare("SELECT * FROM outbox WHERE id=? AND tenant_id=?")
+      .get(outboxId, tenantId);
+    if (!item) fail(404, "Zustellauftrag nicht gefunden.");
+    if (item.state !== "uncertain")
+      fail(409, "Nur unklare Versandaufträge benötigen diese Prüfung.");
+    if (input?.abandon === true && !input.providerMessageId) {
+      await db
+        .prepare("UPDATE outbox SET state='abandoned',detail=? WHERE id=?")
+        .run(
+          "Operator hat den unklaren Auftrag ohne erneuten Versand geschlossen.",
+          outboxId,
+        );
+      await db
+        .prepare(
+          "UPDATE delivery_attempts SET lease_token=NULL,lease_until=NULL,updated_at=? WHERE outbox_id=?",
+        )
+        .run(at, outboxId);
+      return { state: "abandoned" };
+    }
+    if (
+      typeof input?.providerMessageId !== "string" ||
+      !messageIdPattern.test(input.providerMessageId)
     )
-    .get(input.providerMessageId);
-  if (assigned && assigned.outbox_id !== outboxId)
-    fail(
-      409,
-      "Diese Anbieter-Nachricht gehört bereits zu einem anderen Auftrag.",
-    );
-  db.prepare(
-    `UPDATE delivery_attempts SET provider_message_id=?,lease_token=NULL,
+      fail(
+        400,
+        "Geprüfte Anbieter-Nachrichten-ID oder ausdrückliches Schließen erforderlich.",
+      );
+    const receipt = await db
+      .prepare("SELECT * FROM delivery_receipts WHERE provider_message_id=?")
+      .get(input.providerMessageId);
+    if (!receipt || !(await receiptMatches(db, item, receipt)))
+      fail(
+        409,
+        "Für diese Nachrichten-ID fehlt ein signaturgeprüfter Zustellbeleg an den richtigen Inhaber.",
+      );
+    const assigned = await db
+      .prepare(
+        "SELECT outbox_id FROM delivery_attempts WHERE provider_message_id=?",
+      )
+      .get(input.providerMessageId);
+    if (assigned && assigned.outbox_id !== outboxId)
+      fail(
+        409,
+        "Diese Anbieter-Nachricht gehört bereits zu einem anderen Auftrag.",
+      );
+    await db
+      .prepare(
+        `UPDATE delivery_attempts SET provider_message_id=?,lease_token=NULL,
     lease_until=NULL,updated_at=? WHERE outbox_id=?`,
-  ).run(input.providerMessageId, at, outboxId);
-  db.prepare(
-    "UPDATE outbox SET state='provider_accepted',detail=? WHERE id=?",
-  ).run(
-    "Anbieter-Nachricht durch Operator zugeordnet. Kein erneuter Versand.",
-    outboxId,
-  );
-  applyReceipt(db, { ...item, state: "provider_accepted" }, receipt, at);
-  return {
-    state: db.prepare("SELECT state FROM outbox WHERE id=?").get(outboxId)
-      .state,
-  };
+      )
+      .run(input.providerMessageId, at, outboxId);
+    await db
+      .prepare(
+        "UPDATE outbox SET state='provider_accepted',detail=? WHERE id=?",
+      )
+      .run(
+        "Anbieter-Nachricht durch Operator zugeordnet. Kein erneuter Versand.",
+        outboxId,
+      );
+    await applyReceipt(
+      db,
+      { ...item, state: "provider_accepted" },
+      receipt,
+      at,
+    );
+    return {
+      state: (
+        await db.prepare("SELECT state FROM outbox WHERE id=?").get(outboxId)
+      ).state,
+    };
+  });
 }
 
-export function retryDelivery(db, tenantId, outboxId, at = Date.now()) {
-  const item = db
-    .prepare(
-      `SELECT o.*,a.provider_message_id FROM outbox o
+export async function retryDelivery(db, tenantId, outboxId, at = Date.now()) {
+  return transaction(db, async () => {
+    const item = await db
+      .prepare(
+        `SELECT o.*,a.provider_message_id FROM outbox o
     LEFT JOIN delivery_attempts a ON a.outbox_id=o.id WHERE o.id=? AND o.tenant_id=?`,
+      )
+      .get(outboxId, tenantId);
+    if (!item) fail(404, "Zustellauftrag nicht gefunden.");
+    if (
+      !["summary", "whatsapp_reply"].includes(item.kind) ||
+      !["blocked", "failed"].includes(item.state) ||
+      item.provider_message_id
     )
-    .get(outboxId, tenantId);
-  if (!item) fail(404, "Zustellauftrag nicht gefunden.");
-  if (
-    !["summary", "whatsapp_reply"].includes(item.kind) ||
-    !["blocked", "failed"].includes(item.state) ||
-    item.provider_message_id
-  )
-    fail(
-      409,
-      "Dieser Auftrag darf nicht erneut versendet werden. Unklare oder bereits angenommene Sendungen zuerst beim Anbieter prüfen.",
-    );
-  db.prepare("UPDATE outbox SET state='ready',detail=? WHERE id=?").run(
-    "Operator hat einen erneuten Versuch freigegeben. Zustimmung und Versandfenster werden erneut geprüft.",
-    outboxId,
-  );
-  db.prepare(
-    `UPDATE delivery_attempts SET attempts=0,next_attempt_at=0,
+      fail(
+        409,
+        "Dieser Auftrag darf nicht erneut versendet werden. Unklare oder bereits angenommene Sendungen zuerst beim Anbieter prüfen.",
+      );
+    await db
+      .prepare("UPDATE outbox SET state='ready',detail=? WHERE id=?")
+      .run(
+        "Operator hat einen erneuten Versuch freigegeben. Zustimmung und Versandfenster werden erneut geprüft.",
+        outboxId,
+      );
+    await db
+      .prepare(
+        `UPDATE delivery_attempts SET attempts=0,next_attempt_at=0,
     lease_token=NULL,lease_until=NULL,last_error_code=NULL,updated_at=? WHERE outbox_id=?`,
-  ).run(at, outboxId);
-  return { state: "ready" };
+      )
+      .run(at, outboxId);
+    return { state: "ready" };
+  });
 }

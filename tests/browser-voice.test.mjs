@@ -30,7 +30,7 @@ async function setup(t, overrides = {}, voiceFetch = async () => {
     voiceEnabled: true, enforceLifecycle: true, maxCallDurationSeconds: 180,
     ...overrides,
   };
-  const app = createApp(config, { voiceFetch });
+  const app = (await createApp(config, { voiceFetch }));
   const origin = await app.listen(0);
   t.after(() => app.close());
   const request = async (path, method = "GET", body, headers = {}) => {
@@ -65,8 +65,8 @@ function providerResponse(id = randomUUID()) {
   return Response.json({ id, type: "vapi.websocketCall", transport: { websocketCallUrl: `wss://api.vapi.ai/${id}/transport` } });
 }
 
-function tools(app, config, providerId, name = "wissen_durchsuchen", args = { frage: "Wartungscode?" }) {
-  return handleVapi(app.db, config, { message: { type: "tool-calls", call: { id: providerId }, toolCallList: [{ id: randomUUID(), function: { name, arguments: JSON.stringify(args) } }] } });
+async function tools(app, config, providerId, name = "wissen_durchsuchen", args = { frage: "Wartungscode?" }) {
+  return (await handleVapi(app.db, config, { message: { type: "tool-calls", call: { id: providerId }, toolCallList: [{ id: randomUUID(), function: { name, arguments: JSON.stringify(args) } }] } }));
 }
 
 test("browser call sends the real inbound assistant and preserves the approved knowledge snapshot", async (t) => {
@@ -80,9 +80,9 @@ test("browser call sends the real inbound assistant and preserves the approved k
     return providerResponse(providerId);
   });
   const north = await owner();
-  app.db.prepare("UPDATE business_access SET status='active' WHERE tenant_id=?").run(north.tenantId);
-  app.db.prepare("INSERT INTO number_assignments VALUES(?,?,?)").run("inbound-north", "+493055509999", north.tenantId);
-  const inbound = handleVapi(app.db, config, { message: { type: "assistant-request", call: { id: randomUUID(), phoneNumberId: "inbound-north" } } });
+  (await app.db.prepare("UPDATE business_access SET status='active' WHERE tenant_id=?").run(north.tenantId));
+  (await app.db.prepare("INSERT INTO number_assignments VALUES(?,?,?)").run("inbound-north", "+493055509999", north.tenantId));
+  const inbound = (await handleVapi(app.db, config, { message: { type: "assistant-request", call: { id: randomUUID(), phoneNumberId: "inbound-north" } } }));
   const started = await north.request("/api/demo/voice", "POST", { phoneNumberId: "must-be-ignored", assistantId: "must-be-ignored", tenantId: "must-be-ignored" });
   assert.equal(started.status, 201, JSON.stringify(started.data));
   assert.deepEqual(body.assistant, inbound.assistant);
@@ -92,13 +92,13 @@ test("browser call sends the real inbound assistant and preserves the approved k
   assert.equal(started.data.maxDurationSeconds, 180);
   assert.ok(!JSON.stringify(started.data).includes("private-vapi-fixture"));
   assert.ok(!JSON.stringify(started.data).includes("fixture-webhook-secret"));
-  const initialKnowledge = JSON.parse(tools(app, config, providerId).results[0].result).profile;
+  const initialKnowledge = JSON.parse((await tools(app, config, providerId)).results[0].result).profile;
   assert.equal(initialKnowledge.faqs, profile.faqs);
   const changed = await north.request("/api/profile", "PATCH", { version: 2, patch: { faqs: "Entwurf: ein anderer Wartungscode" } });
   assert.equal(changed.status, 200);
   assert.equal((await north.request("/api/profile/approve", "POST", { version: changed.data.version })).status, 200);
-  assert.deepEqual(JSON.parse(tools(app, config, providerId).results[0].result).profile, initialKnowledge);
-  assert.equal(app.db.prepare("SELECT profile_snapshot FROM call_metrics WHERE call_id=?").get(started.data.id).profile_snapshot, JSON.stringify(initialKnowledge));
+  assert.deepEqual(JSON.parse((await tools(app, config, providerId)).results[0].result).profile, initialKnowledge);
+  assert.equal((await app.db.prepare("SELECT profile_snapshot FROM call_metrics WHERE call_id=?").get(started.data.id)).profile_snapshot, JSON.stringify(initialKnowledge));
 });
 
 test("browser demo accepts Vapi regional websocket transports", async (t) => {
@@ -142,7 +142,7 @@ test("browser demo rejects untrusted websocket hosts, credentials, ports and pro
     const north = await owner();
     const result = await north.request("/api/demo/voice", "POST", {});
     assert.equal(result.status, 502, websocketUrl);
-    assert.equal(app.db.prepare("SELECT COUNT(*) AS count FROM calls WHERE status IN ('connecting','in_progress')").get().count, 0);
+    assert.equal((await app.db.prepare("SELECT COUNT(*) AS count FROM calls WHERE status IN ('connecting','in_progress')").get()).count, 0);
   }
 });
 
@@ -152,25 +152,25 @@ test("browser demo works before phone activation and never queues messages on it
   const north = await owner();
   const started = await north.request("/api/demo/voice", "POST", {});
   assert.equal(started.status, 201);
-  assert.equal(JSON.parse(tools(app, config, providerId).results[0].result).profile.name, "Browserbetrieb 1");
+  assert.equal(JSON.parse((await tools(app, config, providerId)).results[0].result).profile.name, "Browserbetrieb 1");
   const date = new Date(Date.now() + 7 * 86400000);
   while (date.getUTCDay() !== 1) date.setUTCDate(date.getUTCDate() + 1);
-  const slots = JSON.parse(tools(app, config, providerId, "verfuegbarkeit_pruefen", { date: date.toISOString().slice(0, 10) }).results[0].result);
+  const slots = JSON.parse((await tools(app, config, providerId, "verfuegbarkeit_pruefen", { date: date.toISOString().slice(0, 10) })).results[0].result);
   assert.ok(slots.slots.length > 0);
-  const requested = JSON.parse(tools(app, config, providerId, "rueckruf_anfragen", {
+  const requested = JSON.parse((await tools(app, config, providerId, "rueckruf_anfragen", {
     callerName: "Browsergast", callerPhone: "+4915110000099", reason: "Wärmepumpenwartung",
     start: slots.slots[0].start, end: slots.slots[0].end,
-  }).results[0].result);
+  })).results[0].result);
   assert.equal(requested.callback.status, "requested");
   assert.equal(requested.callback.source, "browser_demo");
-  assert.equal(app.db.prepare("SELECT tenant_id FROM callbacks WHERE id=?").get(requested.callback.id).tenant_id, north.tenantId);
+  assert.equal((await app.db.prepare("SELECT tenant_id FROM callbacks WHERE id=?").get(requested.callback.id)).tenant_id, north.tenantId);
   assert.equal((await north.request("/api/demo/voice/end", "POST", { id: started.data.id })).status, 200);
-  assert.throws(() => tools(app, config, providerId), /nicht mehr aktiv/);
+  await assert.rejects(async () => (await tools(app, config, providerId)), /nicht mehr aktiv/);
   const report = { message: { type: "end-of-call-report", call: { id: providerId }, analysis: { summary: "Browser demo ended" }, durationSeconds: 15 } };
-  assert.deepEqual(handleVapi(app.db, config, report), { accepted: true });
-  assert.deepEqual(handleVapi(app.db, config, report), { accepted: true, duplicate: true });
-  assert.equal(app.db.prepare("SELECT COUNT(*) AS count FROM outbox").get().count, 0);
-  assert.equal(app.db.prepare("SELECT status FROM calls WHERE id=?").get(started.data.id).status, "completed");
+  assert.deepEqual((await handleVapi(app.db, config, report)), { accepted: true });
+  assert.deepEqual((await handleVapi(app.db, config, report)), { accepted: true, duplicate: true });
+  assert.equal((await app.db.prepare("SELECT COUNT(*) AS count FROM outbox").get()).count, 0);
+  assert.equal((await app.db.prepare("SELECT status FROM calls WHERE id=?").get(started.data.id)).status, "completed");
 });
 
 test("browser start and end enforce session tenant, operator role, CSRF, approved profile and suspension", async (t) => {
@@ -184,10 +184,10 @@ test("browser start and end enforce session tenant, operator role, CSRF, approve
   assert.equal(started.status, 201);
   assert.equal((await south.request("/api/demo/voice/end", "POST", { id: started.data.id })).status, 404);
   assert.equal((await south.request(`/api/operator/businesses/${north.tenantId}/demo/voice`, "POST", {})).status, 403);
-  const providerId = app.db.prepare("SELECT provider_id FROM calls WHERE id=?").get(started.data.id).provider_id;
-  app.db.prepare("UPDATE business_access SET status='suspended' WHERE tenant_id=?").run(north.tenantId);
+  const providerId = (await app.db.prepare("SELECT provider_id FROM calls WHERE id=?").get(started.data.id)).provider_id;
+  (await app.db.prepare("UPDATE business_access SET status='suspended' WHERE tenant_id=?").run(north.tenantId));
   assert.equal((await north.request("/api/demo/voice", "POST", {})).status, 403);
-  assert.throws(() => tools(app, config, providerId), /angehalten/);
+  await assert.rejects(async () => (await tools(app, config, providerId)), /angehalten/);
   assert.equal((await north.request("/api/demo/voice/end", "POST", { id: started.data.id })).status, 200);
 });
 
@@ -203,7 +203,7 @@ test("browser setup failures and invalid provider transports fail without exposi
     const result = await north.request("/api/demo/voice", "POST", {});
     assert.equal(result.status, expectedStatus);
     assert.ok(!JSON.stringify(result.data).includes("private-vapi-fixture"));
-    assert.equal(local.app.db.prepare("SELECT COUNT(*) AS count FROM calls WHERE status IN ('connecting','in_progress')").get().count, 0);
+    assert.equal((await local.app.db.prepare("SELECT COUNT(*) AS count FROM calls WHERE status IN ('connecting','in_progress')").get()).count, 0);
   }
 });
 
@@ -216,7 +216,7 @@ test("connecting browser calls reserve capacity before provider I/O", async (t) 
   await assert.rejects(startBrowserCall(app.db, config, north.tenantId, { fetchImpl: async () => assert.fail("capacity must stop provider call") }), /ausgelastet/);
   release();
   const result = await first;
-  assert.equal(app.db.prepare("SELECT status FROM calls WHERE id=?").get(result.id).status, "in_progress");
+  assert.equal((await app.db.prepare("SELECT status FROM calls WHERE id=?").get(result.id)).status, "in_progress");
 });
 
 test("browser setup diagnostics identify the failed stage without retaining provider details", async (t) => {
@@ -230,13 +230,13 @@ test("browser setup diagnostics identify the failed stage without retaining prov
     const north = await owner();
     const result = await north.request("/api/demo/voice", "POST", {});
     assert.equal(result.status, 502);
-    const event = app.db.prepare("SELECT kind,status,detail FROM operation_events WHERE kind='browser_voice'").get();
+    const event = (await app.db.prepare("SELECT kind,status,detail FROM operation_events WHERE kind='browser_voice'").get());
     assert.ok(event, "failed browser setup must leave an operator diagnostic");
     assert.equal(event.status, "failed");
     assert.deepEqual(JSON.parse(event.detail), expectedDetail);
     assert.ok(!JSON.stringify(event).includes("private-vapi-fixture"));
     assert.ok(!JSON.stringify(event).includes("fixture-webhook-secret"));
-    assert.equal(app.db.prepare("SELECT COUNT(*) AS count FROM calls WHERE status IN ('connecting','in_progress')").get().count, 0);
+    assert.equal((await app.db.prepare("SELECT COUNT(*) AS count FROM calls WHERE status IN ('connecting','in_progress')").get()).count, 0);
   }
 });
 
@@ -250,8 +250,8 @@ test("browser demo explains exhausted provider credit without exposing the walle
   const result = await north.request("/api/demo/voice", "POST", {});
   assert.equal(result.status, 503);
   assert.equal(result.data.error, "Der Demo-Anruf ist derzeit nicht verfügbar, weil das Guthaben des Sprachdienstes aufgebraucht ist. Bitte kontaktieren Sie Ihren Betreiber.");
-  const event = app.db.prepare("SELECT detail FROM operation_events WHERE kind='browser_voice'").get();
+  const event = (await app.db.prepare("SELECT detail FROM operation_events WHERE kind='browser_voice'").get());
   assert.deepEqual(JSON.parse(event.detail), { stage: "provider_balance", httpStatus: 400 });
   assert.ok(!JSON.stringify({ event, result }).includes("-0.69"));
-  assert.equal(app.db.prepare("SELECT COUNT(*) AS count FROM calls WHERE status IN ('connecting','in_progress')").get().count, 0);
+  assert.equal((await app.db.prepare("SELECT COUNT(*) AS count FROM calls WHERE status IN ('connecting','in_progress')").get()).count, 0);
 });

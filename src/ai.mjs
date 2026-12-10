@@ -102,7 +102,7 @@ export async function extractWithAI(
       "VAPI_API_KEY fehlt für die KI-Auswertung. Das Formular und die lokale Feldzuordnung bleiben verfügbar.",
     );
   const description = text(input.text, "Beschreibung", 24000);
-  const initial = getProfile(db, tenantId);
+  const initial = await getProfile(db, tenantId);
   if (!Number.isInteger(input.version) || input.version !== initial.version)
     fail(
       409,
@@ -172,8 +172,8 @@ export async function extractWithAI(
         "Die KI hat keine eindeutige Profilantwort geliefert. Es wurde nichts übernommen.",
       );
     const extracted = parseExtraction(outputs[0].content);
-    result = transaction(db, () => {
-      if (getProfile(db, tenantId).version !== input.version)
+    result = await transaction(db, async () => {
+      if ((await getProfile(db, tenantId)).version !== input.version)
         fail(
           409,
           "Das Profil wurde während der KI-Auswertung geändert. Bitte die aktuelle Version prüfen und erneut versuchen.",
@@ -182,8 +182,14 @@ export async function extractWithAI(
         !extracted.contradictions.length &&
         Object.keys(extracted.patch).length > 0;
       const profile = applied
-        ? updateProfile(db, tenantId, input.version, extracted.patch, "web_ai")
-        : getProfile(db, tenantId);
+        ? await updateProfile(
+            db,
+            tenantId,
+            input.version,
+            extracted.patch,
+            "web_ai",
+          )
+        : await getProfile(db, tenantId);
       return {
         ...profile,
         mode: "vapi_ai",
@@ -211,12 +217,14 @@ export async function extractWithAI(
         ).ok;
       } catch {}
       if (!deleted)
-        transaction(db, () =>
-          queueDelivery(db, tenantId, "chat_cleanup", {
-            providerChatId: chatId,
-            reason:
-              "Nur dieses neu angelegte KI-Erfassungsgespräch löschen. Automatische Bereinigung fehlgeschlagen.",
-          }),
+        await transaction(
+          db,
+          async () =>
+            await queueDelivery(db, tenantId, "chat_cleanup", {
+              providerChatId: chatId,
+              reason:
+                "Nur dieses neu angelegte KI-Erfassungsgespräch löschen. Automatische Bereinigung fehlgeschlagen.",
+            }),
         );
       if (result) result.cleanup = { status: deleted ? "deleted" : "pending" };
     }

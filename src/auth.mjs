@@ -20,45 +20,56 @@ function verifyPassword(password, stored) {
   const actual = scryptSync(password, salt, 64);
   return timingSafeEqual(actual, Buffer.from(digest, "hex"));
 }
-export function createSession(db, tenantId) {
+export async function createSession(db, tenantId) {
   const token = randomBytes(32).toString("hex"),
     csrfToken = randomBytes(24).toString("hex");
-  db.prepare("INSERT INTO sessions VALUES(?,?,?,?)").run(
-    hash(token),
-    tenantId,
-    csrfToken,
-    Date.now() + 7 * 86400000,
-  );
+  await db
+    .prepare("INSERT INTO sessions VALUES(?,?,?,?)")
+    .run(hash(token), tenantId, csrfToken, Date.now() + 7 * 86400000);
   return { token, csrfToken };
 }
-export function register(db, input) {
-  const ownerEmail = input.email ? text(input.email, "E-Mail-Adresse", 254).toLowerCase() : null;
+export async function register(db, input) {
+  const ownerEmail = input.email
+    ? text(input.email, "E-Mail-Adresse", 254).toLowerCase()
+    : null;
   if (ownerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail))
     fail(400, "Bitte eine gültige E-Mail-Adresse eingeben.");
   const name = text(input.businessName, "Betriebsname", 180),
     ownerPhone = phone(input.phone),
     digest = passwordHash(input.password);
-  return transaction(db, () => {
+  return await transaction(db, async () => {
     if (
-      db
-        .prepare("SELECT id FROM businesses WHERE owner_phone=? UNION SELECT tenant_id FROM whatsapp_recipients WHERE phone=?")
+      await db
+        .prepare(
+          "SELECT id FROM businesses WHERE owner_phone=? UNION SELECT tenant_id FROM whatsapp_recipients WHERE phone=?",
+        )
         .get(ownerPhone, ownerPhone)
     )
       fail(409, "Für diese Nummer besteht bereits ein Konto. Bitte anmelden.");
-    if (ownerEmail && db.prepare("SELECT id FROM businesses WHERE owner_email=?").get(ownerEmail))
-      fail(409, "Für diese E-Mail-Adresse besteht bereits ein Konto. Bitte anmelden.");
+    if (
+      ownerEmail &&
+      (await db
+        .prepare("SELECT id FROM businesses WHERE owner_email=?")
+        .get(ownerEmail))
+    )
+      fail(
+        409,
+        "Für diese E-Mail-Adresse besteht bereits ein Konto. Bitte anmelden.",
+      );
     const business = { id: randomUUID(), name, owner_phone: ownerPhone };
-    db.prepare(
-      "INSERT INTO businesses(id,name,owner_phone,password_hash,created_at,owner_email) VALUES(?,?,?,?,?,?)",
-    ).run(business.id, name, ownerPhone, digest, now(), ownerEmail);
-    db.prepare(
-      "INSERT INTO business_access(tenant_id,updated_at) VALUES(?,?)",
-    ).run(business.id, now());
-    db.prepare(
-      "INSERT INTO profiles(tenant_id,draft,updated_at) VALUES(?,?,?)",
-    ).run(business.id, JSON.stringify(emptyProfile(business)), now());
+    await db
+      .prepare(
+        "INSERT INTO businesses(id,name,owner_phone,password_hash,created_at,owner_email) VALUES(?,?,?,?,?,?)",
+      )
+      .run(business.id, name, ownerPhone, digest, now(), ownerEmail);
+    await db
+      .prepare("INSERT INTO business_access(tenant_id,updated_at) VALUES(?,?)")
+      .run(business.id, now());
+    await db
+      .prepare("INSERT INTO profiles(tenant_id,draft,updated_at) VALUES(?,?,?)")
+      .run(business.id, JSON.stringify(emptyProfile(business)), now());
     return {
-      ...createSession(db, business.id),
+      ...(await createSession(db, business.id)),
       user: {
         id: business.id,
         businessName: name,
@@ -69,11 +80,11 @@ export function register(db, input) {
     };
   });
 }
-export function login(db, input) {
+export async function login(db, input) {
   const ownerEmail = text(input.email, "E-Mail-Adresse", 254).toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail))
     fail(400, "Bitte eine gültige E-Mail-Adresse eingeben.");
-  const business = db
+  const business = await db
     .prepare("SELECT * FROM businesses WHERE owner_email=?")
     .get(ownerEmail);
   if (!business) {
@@ -87,27 +98,29 @@ export function login(db, input) {
   if (!verifyPassword(input.password, business.password_hash))
     fail(401, "E-Mail-Adresse oder Passwort stimmen nicht.");
   return {
-    ...createSession(db, business.id),
+    ...(await createSession(db, business.id)),
     user: {
       id: business.id,
       businessName: business.name,
       phone: business.owner_phone,
       phoneVerified: Boolean(business.phone_verified),
       role:
-        db
-          .prepare("SELECT role FROM business_access WHERE tenant_id=?")
-          .get(business.id)?.role || "owner",
+        (
+          await db
+            .prepare("SELECT role FROM business_access WHERE tenant_id=?")
+            .get(business.id)
+        )?.role || "owner",
     },
   };
 }
-export function sessionFor(db, request) {
+export async function sessionFor(db, request) {
   const cookie = (request.headers.cookie || "")
     .split(";")
     .map((value) => value.trim())
     .find((value) => value.startsWith("empfang_session="));
   const token = cookie?.slice("empfang_session=".length);
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
-  const row = db
+  const row = await db
     .prepare(
       "SELECT s.*,b.name,b.owner_phone,b.phone_verified,a.role FROM sessions s JOIN businesses b ON b.id=s.tenant_id JOIN business_access a ON a.tenant_id=b.id WHERE s.token_hash=? AND s.expires_at>?",
     )

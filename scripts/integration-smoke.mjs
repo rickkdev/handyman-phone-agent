@@ -10,8 +10,8 @@ if (!process.argv.includes("--allow-provider")) {
   );
   process.exit(2);
 }
-const db = openDatabase(":memory:");
-const owner = register(db, {
+const db = await openDatabase(":memory:");
+const owner = await register(db, {
   businessName: "Fiktiver KI-Prüfbetrieb",
   phone: "+4917000009999",
   password: "synthetisches-pruefpasswort",

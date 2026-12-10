@@ -1,3 +1,12 @@
+import { runPostgresBackup } from "./postgres-backup.mjs";
+import {
+  consumeLimit,
+  claimWebhook,
+  completeWebhook,
+  releaseWebhook,
+  acquireJobLease,
+  releaseJobLease,
+} from "./security.mjs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
@@ -67,7 +76,15 @@ import { operationsStatus as storageOperationsStatus } from "./operations.mjs";
 import { exportBusiness, applyRetention } from "./privacy.mjs";
 import { reconcileCalls, startBrowserCall, endBrowserCall } from "./voice.mjs";
 
-import { publicPages, renderPublicDocument, renderAppDocument, renderNotFoundDocument, siteOrigin, sitemap, robots } from "./public-pages.mjs";
+import {
+  publicPages,
+  renderPublicDocument,
+  renderAppDocument,
+  renderNotFoundDocument,
+  siteOrigin,
+  sitemap,
+  robots,
+} from "./public-pages.mjs";
 
 const mime = {
   ".html": "text/html; charset=utf-8",
@@ -110,22 +127,23 @@ function secretMatches(actual, expected) {
     b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
 }
-function getState(db, tenantId, config) {
-  const row = db
+async function getState(db, tenantId, config) {
+  const row = await db
     .prepare(
       "SELECT id,name,owner_phone,phone_verified,created_at FROM businesses WHERE id=?",
     )
     .get(tenantId);
-  const assignment = db
+  const assignment = await db
     .prepare("SELECT number FROM number_assignments WHERE tenant_id=?")
     .get(tenantId);
-  const link = db
+  const link = await db
     .prepare("SELECT sender FROM whatsapp_links WHERE tenant_id=?")
     .get(tenantId);
-  const recipient = whatsappRecipient(db, tenantId);
-  const whatsappLinked = recipient.verified === 1 && link?.sender === `whatsapp:${recipient.phone}`;
-  const profile = getProfile(db, tenantId);
-  const service = db
+  const recipient = await whatsappRecipient(db, tenantId);
+  const whatsappLinked =
+    recipient.verified === 1 && link?.sender === `whatsapp:${recipient.phone}`;
+  const profile = await getProfile(db, tenantId);
+  const service = await db
     .prepare("SELECT status FROM business_access WHERE tenant_id=?")
     .get(tenantId);
   return {
@@ -138,30 +156,32 @@ function getState(db, tenantId, config) {
     },
     profile,
     service,
-    usage: usageFor(db, tenantId),
+    usage: await usageFor(db, tenantId),
     whatsapp: {
-      ...preferencesFor(db, tenantId),
+      ...(await preferencesFor(db, tenantId)),
       recipient: recipient.phone,
       linked: whatsappLinked,
       senderNumber: config.whatsappSenderNumber || null,
       webhookEnabled: config.whatsappEnabled === true,
       deliveryEnabled: config.deliveryEnabled === true,
-      templateConfigured: /^HX[a-fA-F0-9]{32}$/.test(config.whatsappTemplateSid || ""),
+      templateConfigured: /^HX[a-fA-F0-9]{32}$/.test(
+        config.whatsappTemplateSid || "",
+      ),
       templateApproved: config.whatsappTemplateApproved === true,
     },
-    calls: callsFor(db, tenantId),
-    callbacks: callbacksFor(db, tenantId),
-    blocks: db
+    calls: await callsFor(db, tenantId),
+    callbacks: await callbacksFor(db, tenantId),
+    blocks: await db
       .prepare(
         "SELECT id,start,end,reason FROM blocks WHERE tenant_id=? ORDER BY start",
       )
       .all(tenantId),
-    messages: db
+    messages: await db
       .prepare(
         "SELECT id,direction,text,source,created_at AS createdAt FROM messages WHERE tenant_id=? ORDER BY created_at,id LIMIT 200",
       )
       .all(tenantId),
-    outbox: db
+    outbox: await db
       .prepare(
         "SELECT id,kind,state,detail,created_at AS createdAt FROM outbox WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100",
       )
@@ -181,104 +201,102 @@ function getState(db, tenantId, config) {
       delivery: config.deliveryEnabled ? "enabled" : "disabled",
       onboardingCall: "requires_authorization",
     },
-    onboardingCalls: db
+    onboardingCalls: await db
       .prepare(
         "SELECT id,consent_at AS consentAt,status,detail FROM onboarding_calls WHERE tenant_id=? ORDER BY consent_at DESC",
       )
       .all(tenantId),
     voiceConsent: Boolean(
-      db
-        .prepare("SELECT allowed FROM voice_consents WHERE tenant_id=?")
-        .get(tenantId)?.allowed,
+      (
+        await db
+          .prepare("SELECT allowed FROM voice_consents WHERE tenant_id=?")
+          .get(tenantId)
+      )?.allowed,
     ),
     forwarding: {
       businessNumber: profile.approved?.phone || profile.draft.phone || null,
       receptionistNumber: assignment?.number || null,
-      status: db
-        .prepare(
-          "SELECT acceptance_at FROM forwarding_checks WHERE tenant_id=?",
-        )
-        .get(tenantId)?.acceptance_at
+      status: (
+        await db
+          .prepare(
+            "SELECT acceptance_at FROM forwarding_checks WHERE tenant_id=?",
+          )
+          .get(tenantId)
+      )?.acceptance_at
         ? "operator_recorded_acceptance"
         : "not_verified",
       checks:
-        db
+        (await db
           .prepare(
             "SELECT previous_settings AS previousSettings,instructions,acceptance_at AS acceptanceAt,rollback_at AS rollbackAt FROM forwarding_checks WHERE tenant_id=?",
           )
-          .get(tenantId) || null,
+          .get(tenantId)) || null,
       notice:
         "Kopieren, direkte Anrufe und Simulationen verifizieren keine Rufumleitung.",
     },
   };
 }
-export function createApp(config, { voiceFetch = fetch } = {}) {
-  const db = openDatabase(config.databasePath);
+export async function createApp(config, { voiceFetch = fetch } = {}) {
+  const db = await openDatabase(config.databasePath);
   const clerkClient = config.clerkSecretKey
     ? createClerkClient({ secretKey: config.clerkSecretKey })
     : null;
-  initializeDelivery(db);
+  if (db.dialect !== "postgres") await initializeDelivery(db);
   try {
-    bootstrapOperator(db, config);
+    await bootstrapOperator(db, config);
   } catch (error) {
     db.close();
     throw error;
   }
   let deliveryRun = null;
-  const deliveryTimer = config.deliveryEnabled
-    ? setInterval(() => {
-        if (deliveryRun) return;
-        deliveryRun = processDeliveries(db, config)
-          .catch(() => {
-            db.prepare("INSERT INTO operation_events VALUES(?,?,?,?,?)").run(
-              randomUUID(),
-              "delivery_worker",
-              "failed",
-              "Delivery worker failed; inspect queued jobs",
-              new Date().toISOString(),
-            );
-          })
-          .finally(() => {
-            deliveryRun = null;
-          });
-      }, config.deliveryIntervalMs || 5000)
-    : null;
+  const deliveryTimer =
+    !config.serverless && config.deliveryEnabled
+      ? setInterval(async () => {
+          if (deliveryRun) return;
+          deliveryRun = processDeliveries(db, config)
+            .catch(async () => {
+              await db
+                .prepare("INSERT INTO operation_events VALUES(?,?,?,?,?)")
+                .run(
+                  randomUUID(),
+                  "delivery_worker",
+                  "failed",
+                  "Delivery worker failed; inspect queued jobs",
+                  new Date().toISOString(),
+                );
+            })
+            .finally(() => {
+              deliveryRun = null;
+            });
+        }, config.deliveryIntervalMs || 5000)
+      : null;
   deliveryTimer?.unref();
   let maintenanceRun = null;
-  const maintenanceTimer = setInterval(() => {
-    if (maintenanceRun) return;
-    maintenanceRun = reconcileCalls(db, config)
-      .catch(() => {
-        db.prepare("INSERT INTO operation_events VALUES(?,?,?,?,?)").run(
-          randomUUID(),
-          "maintenance",
-          "failed",
-          "Voice reconciliation failed",
-          new Date().toISOString(),
-        );
-      })
-      .finally(() => {
-        maintenanceRun = null;
-      });
-  }, 60000);
-  maintenanceTimer.unref();
-  const limits = new Map();
-  const whatsappInFlight = new Map();
+  const maintenanceTimer = config.serverless
+    ? null
+    : setInterval(async () => {
+        if (maintenanceRun) return;
+        maintenanceRun = reconcileCalls(db, config)
+          .catch(async () => {
+            await db
+              .prepare("INSERT INTO operation_events VALUES(?,?,?,?,?)")
+              .run(
+                randomUUID(),
+                "maintenance",
+                "failed",
+                "Voice reconciliation failed",
+                new Date().toISOString(),
+              );
+          })
+          .finally(() => {
+            maintenanceRun = null;
+          });
+      }, 60000);
+  maintenanceTimer?.unref();
   let baseOrigin = `http://127.0.0.1:${config.port}`;
-  const limit = (key, maximum, window = 60000) => {
-    const time = Date.now(),
-      old = limits.get(key);
-    const item =
-      old && old.reset > time ? old : { reset: time + window, count: 0 };
-    item.count++;
-    limits.set(key, item);
-    if (limits.size > 10000)
-      for (const [key, value] of limits)
-        if (value.reset < time) limits.delete(key);
-    if (item.count > maximum)
-      fail(429, "Zu viele Versuche. Bitte später erneut versuchen.");
-  };
-  const server = createServer(async (request, response) => {
+  const limit = (key, maximum, window = 60000) =>
+    consumeLimit(db, key, maximum, window);
+  const handler = async (request, response) => {
     const send = (status, data, headers = {}) => {
       response.writeHead(status, {
         "Content-Type": "application/json; charset=utf-8",
@@ -295,7 +313,10 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
         method = request.method;
       let path = url.pathname;
       const remote = request.socket.remoteAddress?.replace(/^::ffff:/, "");
-      let clientIP = remote;
+      let clientIP = config.serverless
+        ? request.headers["x-vercel-forwarded-for"]?.split(",")[0].trim()
+        : remote;
+      if (!clientIP || !isIP(clientIP)) clientIP = remote || "unknown";
       if (config.trustedProxyAddresses?.includes(remote)) {
         const forwarded = request.headers["x-forwarded-for"]
           ?.split(",")
@@ -303,11 +324,11 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
           .trim();
         if (forwarded && isIP(forwarded)) clientIP = forwarded;
       }
-      limit(`all:${clientIP}`, 600);
+      await limit(`all:${clientIP}`, 600);
       const isHook = path.startsWith("/webhooks/");
       if (isHook) {
         if (method !== "POST") fail(405, "Diese Schnittstelle erwartet POST.");
-        limit(`hooks:${request.socket.remoteAddress}`, 120);
+        await limit(`hooks:${request.socket.remoteAddress}`, 120);
         if (path === "/webhooks/vapi") {
           if (
             !secretMatches(
@@ -316,7 +337,10 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
             )
           )
             fail(403, "Ungültige Webhook-Signatur.");
-          return send(200, handleVapi(db, config, await jsonBody(request)));
+          return send(
+            200,
+            await handleVapi(db, config, await jsonBody(request)),
+          );
         }
         if (
           path === "/webhooks/whatsapp" ||
@@ -365,9 +389,9 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
               403,
               "Webhook-Konto, Nachrichtenkanal oder WhatsApp-Ziel stimmen nicht überein.",
             );
-          limit(`sender:${params.From || params.MessageSid}`, 30);
+          await limit(`sender:${params.From || params.MessageSid}`, 30);
           if (path.endsWith("/status"))
-            return send(200, deliveryStatus(db, params));
+            return send(200, await deliveryStatus(db, params));
           const eventId = text(params.MessageSid, "Nachrichten-ID", 100),
             digest = hash(
               JSON.stringify(
@@ -378,21 +402,28 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
                 ),
               ),
             );
-          const existing = whatsappInFlight.get(eventId);
-          if (existing) {
-            if (existing.digest !== digest)
-              fail(
-                409,
-                "Diese Nachrichten-ID wird bereits mit anderen Daten verarbeitet.",
+          let claim;
+          const deadline = Date.now() + 25000;
+          while (!claim) {
+            try {
+              claim = await claimWebhook(
+                db,
+                "twilio-whatsapp",
+                eventId,
+                digest,
               );
-            await existing.promise;
-          } else {
-            const promise = (async () => {
+            } catch (error) {
+              if (error.status !== 503 || Date.now() >= deadline) throw error;
+              await new Promise((resolve) => setTimeout(resolve, 50));
+            }
+          }
+          if (!claim.duplicate) {
+            try {
               let audioResult = null;
-              const linked = db
+              const linked = await db
                 .prepare("SELECT tenant_id FROM whatsapp_links WHERE sender=?")
                 .get(params.From);
-              const duplicate = db
+              const duplicate = await db
                 .prepare(
                   "SELECT event_id FROM webhook_events WHERE provider='twilio-whatsapp' AND event_id=?",
                 )
@@ -401,11 +432,13 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
                 !duplicate &&
                 Number(params.NumMedia || 0) > 0 &&
                 linked &&
-                db
-                  .prepare(
-                    "SELECT allowed FROM voice_consents WHERE tenant_id=?",
-                  )
-                  .get(linked.tenant_id)?.allowed
+                (
+                  await db
+                    .prepare(
+                      "SELECT allowed FROM voice_consents WHERE tenant_id=?",
+                    )
+                    .get(linked.tenant_id)
+                )?.allowed
               ) {
                 try {
                   audioResult = await transcribeWhatsAppMedia(config, params);
@@ -418,13 +451,13 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
                   };
                 }
               }
-              return handleWhatsApp(db, config, params, audioResult);
-            })();
-            whatsappInFlight.set(eventId, { digest, promise });
-            try {
-              await promise;
-            } finally {
-              whatsappInFlight.delete(eventId);
+              await transaction(db, async () => {
+                await handleWhatsApp(db, config, params, audioResult);
+                await completeWebhook(db, claim);
+              });
+            } catch (error) {
+              await releaseWebhook(db, claim);
+              throw error;
             }
           }
           response.writeHead(200, {
@@ -436,12 +469,71 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
         }
         fail(404, "Webhook nicht gefunden.");
       }
+      if (path === "/api/internal/maintenance" && method === "GET") {
+        if (
+          !config.cronSecret ||
+          !secretMatches(
+            request.headers.authorization,
+            `Bearer ${config.cronSecret}`,
+          )
+        )
+          fail(403, "Cron-Zugang fehlt.");
+        const lease = await acquireJobLease(db, "maintenance", 360000);
+        if (!lease)
+          return send(200, { skipped: true, reason: "already_running" });
+        try {
+          const result = {};
+          const phases = {
+            backup: () =>
+              db.dialect === "postgres"
+                ? runPostgresBackup(db, config)
+                : { disabled: true },
+            calls: () => reconcileCalls(db, config, { batchSize: 5 }),
+            delivery: () =>
+              processDeliveries(db, { ...config, deliveryBatchSize: 5 }),
+          };
+          for (const [phase, run] of Object.entries(phases)) {
+            try {
+              result[phase] = await run();
+            } catch {
+              result[phase] = { failed: true };
+              await db
+                .prepare("INSERT INTO operation_events VALUES(?,?,?,?,?)")
+                .run(
+                  randomUUID(),
+                  `maintenance_${phase}`,
+                  "failed",
+                  "Scheduled phase failed; other phases continue",
+                  new Date().toISOString(),
+                );
+            }
+          }
+          await db
+            .prepare("DELETE FROM rate_limits WHERE reset_at<?")
+            .run(Date.now());
+          await db
+            .prepare(
+              "DELETE FROM webhook_inbox WHERE completed=1 AND lease_until<?",
+            )
+            .run(Date.now() - 7 * 86400000);
+          await releaseJobLease(db, lease, result);
+          return send(
+            Object.values(result).some((phase) => phase.failed) ? 503 : 200,
+            result,
+          );
+        } catch (error) {
+          await releaseJobLease(db, lease, "failed");
+          throw error;
+        }
+      }
       const allowedHosts = new Set([
         new URL(baseOrigin).host,
         new URL(baseOrigin).host.replace("127.0.0.1", "localhost"),
       ]);
       if (config.publicOrigin)
         allowedHosts.add(new URL(config.publicOrigin).host);
+      if (config.deploymentOrigin)
+        allowedHosts.add(new URL(config.deploymentOrigin).host);
       if (!allowedHosts.has(request.headers.host))
         fail(403, "Unbekannter Host.");
       if (
@@ -450,6 +542,7 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
           baseOrigin,
           baseOrigin.replace("127.0.0.1", "localhost"),
           config.publicOrigin,
+          config.deploymentOrigin,
         ].includes(request.headers.origin)
       )
         fail(403, "Diese Herkunft ist nicht zugelassen.");
@@ -464,7 +557,9 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
       if (
         config.production &&
         !["GET", "HEAD"].includes(method) &&
-        request.headers.origin !== config.publicOrigin
+        ![config.publicOrigin, config.deploymentOrigin]
+          .filter(Boolean)
+          .includes(request.headers.origin)
       )
         fail(403, "Für Änderungen ist die sichere Anwendung erforderlich.");
       if (path === "/api/health" && method === "GET")
@@ -479,7 +574,7 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
         });
       if (path === "/api/ready" && method === "GET") {
         const healthy =
-          db.prepare("PRAGMA quick_check").get().quick_check === "ok";
+          (await db.prepare("SELECT 1 AS healthy").get()).healthy === 1;
         return send(healthy ? 200 : 503, {
           ok: healthy,
           liveIntegrations: "not_verified",
@@ -495,8 +590,8 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
         )
           fail(403, "Monitoring-Zugang fehlt.");
         const status = {
-          ...operationsStatus(db, config),
-          storage: storageOperationsStatus(db, config),
+          ...(await operationsStatus(db, config)),
+          storage: await storageOperationsStatus(db, config),
         };
         const degraded =
           status.staleCalls > 0 ||
@@ -512,7 +607,9 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
         return send(degraded ? 503 : 200, { ok: !degraded, ...status });
       }
       if (path === "/api/auth/config" && method === "GET")
-        return send(200, { publishableKey: config.clerkPublishableKey || null });
+        return send(200, {
+          publishableKey: config.clerkPublishableKey || null,
+        });
       const session = request.headers.authorization?.startsWith("Bearer ")
         ? clerkClient
           ? await clerkSessionFor(
@@ -521,12 +618,16 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
               clerkClient,
               config.clerkSecretKey,
               config.production
-                ? [config.publicOrigin]
-                : [config.publicOrigin, baseOrigin, baseOrigin.replace("127.0.0.1", "localhost")].filter(Boolean),
+                ? [config.publicOrigin, config.deploymentOrigin].filter(Boolean)
+                : [
+                    config.publicOrigin,
+                    baseOrigin,
+                    baseOrigin.replace("127.0.0.1", "localhost"),
+                  ].filter(Boolean),
               config.adminEmail,
             )
           : null
-        : sessionFor(db, request);
+        : await sessionFor(db, request);
       if (path === "/api/session" && method === "GET")
         return send(
           200,
@@ -550,15 +651,15 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
         ].includes(path) &&
         method === "POST"
       ) {
-        limit(`auth:${clientIP}`, 12, 15 * 60000);
+        await limit(`auth:${clientIP}`, 12, 15 * 60000);
         if (path.endsWith("register") && config.privateEnrollment)
           fail(403, "Der Zugang ist nur mit persönlicher Einladung möglich.");
         const input = await jsonBody(request);
         const result = path.endsWith("register")
-          ? register(db, input)
+          ? await register(db, input)
           : path.endsWith("accept-invite")
-            ? acceptInvite(db, input)
-            : login(db, input);
+            ? await acceptInvite(db, input)
+            : await login(db, input);
         return send(
           path.endsWith("register") ? 201 : 200,
           { user: result.user, csrfToken: result.csrfToken },
@@ -581,8 +682,11 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
           if (session.user.role !== "operator")
             fail(403, "Nur der Betreiber kann diese Aktion ausführen.");
           if (path === "/api/operator" && method === "GET") {
-            const state = operatorState(db, config);
-            state.operations.storage = storageOperationsStatus(db, config);
+            const state = await operatorState(db, config);
+            state.operations.storage = await storageOperationsStatus(
+              db,
+              config,
+            );
             return send(200, state);
           }
           if (path === "/api/operator/retention" && method === "POST") {
@@ -592,8 +696,8 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
                 400,
                 "Löschung abgelaufener Inhalte muss ausdrücklich bestätigt werden.",
               );
-            const result = applyRetention(db);
-            audit(
+            const result = await applyRetention(db);
+            await audit(
               db,
               session.tenantId,
               null,
@@ -603,7 +707,7 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
             return send(200, result);
           }
           if (path === "/api/operator/businesses" && method === "POST") {
-            const result = provisionBusiness(
+            const result = await provisionBusiness(
               db,
               config,
               session.tenantId,
@@ -616,12 +720,12 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
           );
           if (businessPath) {
             tenantId = businessPath[1];
-            ownerBusiness(db, tenantId);
+            await ownerBusiness(db, tenantId);
             const action = businessPath[2];
             if (!action && method === "PATCH")
               return send(
                 200,
-                changeBusiness(
+                await changeBusiness(
                   db,
                   session.tenantId,
                   tenantId,
@@ -630,26 +734,39 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
               );
             if (action === "invite" && method === "POST") {
               if (!clerkClient)
-                return send(201, inviteOwner(db, config, session.tenantId, tenantId));
-              const owner = ownerBusiness(db, tenantId);
+                return send(
+                  201,
+                  await inviteOwner(db, config, session.tenantId, tenantId),
+                );
+              const owner = await ownerBusiness(db, tenantId);
               if (!owner.owner_email)
                 fail(409, "Für diesen Betrieb fehlt eine E-Mail-Adresse.");
-              const invitation = await clerkClient.invitations.createInvitation({
-                emailAddress: owner.owner_email,
-                redirectUrl: `${config.publicOrigin || `http://${request.headers.host}`}/accept-invitation`,
-                ignoreExisting: true,
-                publicMetadata: { tenantId },
-              });
-              audit(db, session.tenantId, tenantId, "clerk_owner_invitation", invitation.id);
+              const invitation = await clerkClient.invitations.createInvitation(
+                {
+                  emailAddress: owner.owner_email,
+                  redirectUrl: `${config.publicOrigin || `http://${request.headers.host}`}/accept-invitation`,
+                  ignoreExisting: true,
+                  publicMetadata: { tenantId },
+                },
+              );
+              await audit(
+                db,
+                session.tenantId,
+                tenantId,
+                "clerk_owner_invitation",
+                invitation.id,
+              );
               return send(201, {
                 url: invitation.url,
-                expiresAt: new Date(invitation.createdAt + 30 * 86400000).toISOString(),
+                expiresAt: new Date(
+                  invitation.createdAt + 30 * 86400000,
+                ).toISOString(),
               });
             }
             if (action === "number" && method === "PUT")
               return send(
                 200,
-                assignNumber(
+                await assignNumber(
                   db,
                   session.tenantId,
                   tenantId,
@@ -664,19 +781,23 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
                 4000,
               );
               const instructions = text(input.instructions, "Anleitung", 4000);
-              db.prepare(
-                `INSERT INTO forwarding_checks VALUES(?,?,?,?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET
+              await db
+                .prepare(
+                  `INSERT INTO forwarding_checks VALUES(?,?,?,?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET
                 previous_settings=excluded.previous_settings,instructions=excluded.instructions,
                 acceptance_at=excluded.acceptance_at,rollback_at=excluded.rollback_at,updated_at=excluded.updated_at`,
-              ).run(
-                tenantId,
-                previous,
-                instructions,
-                input.accepted === true ? new Date().toISOString() : null,
-                input.rollbackTested === true ? new Date().toISOString() : null,
-                new Date().toISOString(),
-              );
-              audit(
+                )
+                .run(
+                  tenantId,
+                  previous,
+                  instructions,
+                  input.accepted === true ? new Date().toISOString() : null,
+                  input.rollbackTested === true
+                    ? new Date().toISOString()
+                    : null,
+                  new Date().toISOString(),
+                );
+              await audit(
                 db,
                 session.tenantId,
                 tenantId,
@@ -693,28 +814,34 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
               fail(404, "Betreiberaktion nicht gefunden.");
             path = `/api/${action}`;
             if (!["GET", "HEAD"].includes(method))
-              audit(db, session.tenantId, tenantId, "assisted_update", action);
+              await audit(
+                db,
+                session.tenantId,
+                tenantId,
+                "assisted_update",
+                action,
+              );
           } else {
             const retryPath = path.match(
               /^\/api\/operator\/outbox\/([a-f0-9-]{36})\/(retry|resolve)$/,
             );
             if (!retryPath || method !== "POST")
               fail(404, "Betreiberaktion nicht gefunden.");
-            const item = db
+            const item = await db
               .prepare("SELECT tenant_id FROM outbox WHERE id=?")
               .get(retryPath[1]);
             if (!item) fail(404, "Zustellauftrag nicht gefunden.");
             try {
               const result =
                 retryPath[2] === "retry"
-                  ? retryDelivery(db, item.tenant_id, retryPath[1])
-                  : resolveUncertain(
+                  ? await retryDelivery(db, item.tenant_id, retryPath[1])
+                  : await resolveUncertain(
                       db,
                       item.tenant_id,
                       retryPath[1],
                       await jsonBody(request),
                     );
-              audit(
+              await audit(
                 db,
                 session.tenantId,
                 item.tenant_id,
@@ -737,9 +864,9 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
             "Bitte zuerst einen Betrieb in der Betreiberübersicht wählen.",
           );
         if (path === "/api/auth/logout" && method === "POST") {
-          db.prepare("DELETE FROM sessions WHERE token_hash=?").run(
-            session.tokenHash,
-          );
+          await db
+            .prepare("DELETE FROM sessions WHERE token_hash=?")
+            .run(session.tokenHash);
           return send(
             200,
             { ok: true },
@@ -750,30 +877,39 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
           );
         }
         if (path === "/api/state" && method === "GET")
-          return send(200, getState(db, tenantId, config));
+          return send(200, await getState(db, tenantId, config));
         if (path === "/api/export" && method === "GET")
-          return send(200, exportBusiness(db, tenantId));
+          return send(200, await exportBusiness(db, tenantId));
         if (path === "/api/profile" && method === "PATCH") {
           const input = await jsonBody(request);
           return send(
             200,
-            transaction(db, () =>
-              updateProfile(db, tenantId, input.version, input.patch, "web"),
+            await transaction(
+              db,
+              async () =>
+                await updateProfile(
+                  db,
+                  tenantId,
+                  input.version,
+                  input.patch,
+                  "web",
+                ),
             ),
           );
         }
         if (path === "/api/profile/extract" && method === "POST") {
           const input = await jsonBody(request);
           if (input.mode === "ai") {
-            limit(`ai-extract:${tenantId}`, 20, 3600000);
+            await limit(`ai-extract:${tenantId}`, 20, 3600000);
             return send(200, await extractWithAI(db, config, tenantId, input));
           }
           if (input.mode && input.mode !== "rule_based")
             fail(400, "Unbekannter Auswertungsmodus.");
           return send(
             200,
-            transaction(db, () =>
-              extractProfile(db, tenantId, input.text, "web"),
+            await transaction(
+              db,
+              async () => await extractProfile(db, tenantId, input.text, "web"),
             ),
           );
         }
@@ -781,25 +917,28 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
           const input = await jsonBody(request);
           return send(
             200,
-            transaction(db, () => approveProfile(db, tenantId, input.version)),
+            await transaction(
+              db,
+              async () => await approveProfile(db, tenantId, input.version),
+            ),
           );
         }
         if (path === "/api/availability" && method === "GET")
           return send(
             200,
-            availability(db, tenantId, url.searchParams.get("date")),
+            await availability(db, tenantId, url.searchParams.get("date")),
           );
         if (path === "/api/callbacks" && method === "POST") {
           const input = await jsonBody(request);
           return send(
             201,
-            idempotent(
+            await idempotent(
               db,
               tenantId,
               "callback",
               input.idempotencyKey,
               input,
-              () => createCallback(db, tenantId, input),
+              async () => await createCallback(db, tenantId, input),
             ),
           );
         }
@@ -808,8 +947,15 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
           const input = await jsonBody(request);
           return send(
             200,
-            transaction(db, () =>
-              changeCallback(db, tenantId, callbackPath[1], input.status),
+            await transaction(
+              db,
+              async () =>
+                await changeCallback(
+                  db,
+                  tenantId,
+                  callbackPath[1],
+                  input.status,
+                ),
             ),
           );
         }
@@ -817,12 +963,15 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
           const input = await jsonBody(request);
           return send(
             201,
-            transaction(db, () => createBlock(db, tenantId, input)),
+            await transaction(
+              db,
+              async () => await createBlock(db, tenantId, input),
+            ),
           );
         }
         const blockPath = path.match(/^\/api\/blocks\/([\da-f-]{36})$/);
         if (blockPath && method === "DELETE") {
-          const result = db
+          const result = await db
             .prepare("DELETE FROM blocks WHERE tenant_id=? AND id=?")
             .run(tenantId, blockPath[1]);
           if (!result.changes) fail(404, "Sperrzeit nicht gefunden.");
@@ -830,25 +979,30 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
         }
         if (path === "/api/demo/voice" && method === "POST") {
           await jsonBody(request);
-          limit(`browser-voice:${tenantId}`, 6);
+          await limit(`browser-voice:${tenantId}`, 6);
           return send(
             201,
-            await startBrowserCall(db, config, tenantId, { fetchImpl: voiceFetch }),
+            await startBrowserCall(db, config, tenantId, {
+              fetchImpl: voiceFetch,
+            }),
           );
         }
         if (path === "/api/demo/voice/end" && method === "POST")
-          return send(200, endBrowserCall(db, tenantId, await jsonBody(request)));
+          return send(
+            200,
+            await endBrowserCall(db, tenantId, await jsonBody(request)),
+          );
         if (path === "/api/demo/reception" && method === "POST") {
           const input = await jsonBody(request);
           return send(
             200,
-            idempotent(
+            await idempotent(
               db,
               tenantId,
               "reception",
               input.idempotencyKey,
               input,
-              () => reception(db, tenantId, input),
+              async () => await reception(db, tenantId, input),
             ),
           );
         }
@@ -856,24 +1010,34 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
           const input = await jsonBody(request);
           return send(
             200,
-            idempotent(
+            await idempotent(
               db,
               tenantId,
               "owner-command",
               input.idempotencyKey,
               input,
-              () => ownerCommand(db, tenantId, input.text),
+              async () => await ownerCommand(db, tenantId, input.text),
             ),
           );
         }
         if (path === "/api/whatsapp/recipient" && method === "POST") {
           const input = await jsonBody(request);
-          return send(200, transaction(db, () => changeWhatsappRecipient(db, tenantId, input.phone)));
+          return send(
+            200,
+            await transaction(
+              db,
+              async () =>
+                await changeWhatsappRecipient(db, tenantId, input.phone),
+            ),
+          );
         }
         if (path === "/api/whatsapp/link" && method === "POST")
           return send(
             200,
-            transaction(db, () => newLink(db, tenantId, config)),
+            await transaction(
+              db,
+              async () => await newLink(db, tenantId, config),
+            ),
           );
         if (path === "/api/onboarding-call" && method === "POST") {
           const input = await jsonBody(request);
@@ -882,24 +1046,26 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
               422,
               "Ein Einrichtungsanruf benötigt Ihre ausdrückliche Zustimmung.",
             );
-          const result = idempotent(
+          const result = await idempotent(
             db,
             tenantId,
             "onboarding-call",
             input.idempotencyKey,
             input,
-            () => {
+            async () => {
               const id = randomUUID(),
                 consentAt = new Date().toISOString();
               const detail =
                 "Zustimmung gespeichert. Kein Anruf gestartet. Die Telefonverbindung und die ausdrückliche Freigabe des echten Anrufs stehen noch aus.";
-              db.prepare("INSERT INTO onboarding_calls VALUES(?,?,?,?,?)").run(
-                id,
-                tenantId,
-                consentAt,
-                "awaiting_connection_and_authorization",
-                detail,
-              );
+              await db
+                .prepare("INSERT INTO onboarding_calls VALUES(?,?,?,?,?)")
+                .run(
+                  id,
+                  tenantId,
+                  consentAt,
+                  "awaiting_connection_and_authorization",
+                  detail,
+                );
               return {
                 id,
                 consentAt,
@@ -911,7 +1077,7 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
           return send(201, result);
         }
         if (path === "/api/assistant" && method === "GET") {
-          const profile = getProfile(db, tenantId).approved;
+          const profile = (await getProfile(db, tenantId)).approved;
           if (!profile) fail(409, "Bitte zuerst das Betriebsprofil freigeben.");
           const assistant = buildAssistant(
             profile,
@@ -933,7 +1099,7 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
           });
         }
         if (path === "/api/voice/transcribe" && method === "POST") {
-          limit(`transcribe:${tenantId}`, 10, 3600000);
+          await limit(`transcribe:${tenantId}`, 10, 3600000);
           if (request.headers["x-audio-consent"] !== "true")
             fail(
               422,
@@ -958,32 +1124,65 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
       const origin = siteOrigin(config);
       if (requested === "/robots.txt" || requested === "/sitemap.xml") {
         response.writeHead(200, {
-          "Content-Type": requested === "/robots.txt" ? "text/plain; charset=utf-8" : "application/xml; charset=utf-8",
+          "Content-Type":
+            requested === "/robots.txt"
+              ? "text/plain; charset=utf-8"
+              : "application/xml; charset=utf-8",
           "Cache-Control": "public, max-age=300",
           "X-Content-Type-Options": "nosniff",
         });
-        response.end(method === "HEAD" ? undefined : requested === "/robots.txt" ? robots(origin) : sitemap(origin));
+        response.end(
+          method === "HEAD"
+            ? undefined
+            : requested === "/robots.txt"
+              ? robots(origin)
+              : sitemap(origin),
+        );
         return;
       }
-      const canonicalPath = requested === "/index.html" ? "/" : requested.replace(/\/$|\.html$/, "");
-      if (canonicalPath !== requested && Object.hasOwn(publicPages, canonicalPath)) {
+      const canonicalPath =
+        requested === "/index.html"
+          ? "/"
+          : requested.replace(/\/$|\.html$/, "");
+      if (
+        canonicalPath !== requested &&
+        Object.hasOwn(publicPages, canonicalPath)
+      ) {
         response.writeHead(308, { Location: canonicalPath });
         response.end();
         return;
       }
       const publicPage = Object.hasOwn(publicPages, requested);
-      const appPage = ["/login", "/admin", "/accept-invitation"].includes(requested);
-      const designPage = ["/hero-options", "/hero-options/"].includes(requested);
-      const relative = designPage ? "/hero-options.html" : publicPage || appPage ? "/index.html" : requested;
+      const appPage = ["/login", "/admin", "/accept-invitation"].includes(
+        requested,
+      );
+      const designPage = ["/hero-options", "/hero-options/"].includes(
+        requested,
+      );
+      const relative = designPage
+        ? "/hero-options.html"
+        : publicPage || appPage
+          ? "/index.html"
+          : requested;
       const file = resolve(publicRoot, `.${relative}`);
-      if (!file.startsWith(`${publicRoot}${sep}`) || (!mime[extname(file)] && extname(file)))
+      if (
+        !file.startsWith(`${publicRoot}${sep}`) ||
+        (!mime[extname(file)] && extname(file))
+      )
         fail(404, "Datei nicht gefunden.");
-      let content, status = 200, contentType = mime[extname(file)];
+      let content,
+        status = 200,
+        contentType = mime[extname(file)];
       if (!extname(file)) status = 404;
       else {
         try {
           content = await readFile(file);
-          if (publicPage) content = renderPublicDocument(content.toString(), requested, origin);
+          if (publicPage)
+            content = renderPublicDocument(
+              content.toString(),
+              requested,
+              origin,
+            );
           else if (appPage) content = renderAppDocument(content.toString());
         } catch (error) {
           if (error.code !== "ENOENT" && error.code !== "EISDIR") throw error;
@@ -992,11 +1191,16 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
       }
       if (status === 404) {
         contentType = "text/html; charset=utf-8";
-        content = renderNotFoundDocument(await readFile(resolve(publicRoot, "index.html"), "utf8"));
+        content = renderNotFoundDocument(
+          await readFile(resolve(publicRoot, "index.html"), "utf8"),
+        );
       }
       response.writeHead(status, {
         "Content-Type": contentType,
-        ...(!publicPage && (contentType?.startsWith("text/html") || status === 404) ? { "X-Robots-Tag": "noindex, nofollow" } : {}),
+        ...(!publicPage &&
+        (contentType?.startsWith("text/html") || status === 404)
+          ? { "X-Robots-Tag": "noindex, nofollow" }
+          : {}),
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": [
@@ -1028,10 +1232,12 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
             : "Die Anfrage konnte nicht verarbeitet werden. Bitte erneut versuchen.",
       });
     }
-  });
+  };
+  const server = createServer(handler);
   return {
     db,
     server,
+    handler,
     async listen(port = config.port) {
       await new Promise((resolve, reject) => {
         server.once("error", reject);
@@ -1046,7 +1252,7 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
       if (deliveryRun) await deliveryRun;
       if (maintenanceRun) await maintenanceRun;
       await new Promise((resolve) => server.close(resolve));
-      db.close();
+      await db.close();
     },
   };
 }

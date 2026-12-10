@@ -50,7 +50,7 @@ async function setup(t, overrides = {}) {
     deliveryEnabled: false,
     ...overrides,
   };
-  const app = createApp(config);
+  const app = (await createApp(config));
   const origin = await app.listen();
   t.after(() => app.close());
   const request = async (
@@ -286,9 +286,9 @@ test("invitation renewal revokes old sessions and tokens; expired invite cannot 
     (await request("/api/state", "GET", undefined, owner)).status,
     401,
   );
-  app.db
+  (await app.db
     .prepare("UPDATE invitations SET expires_at=0 WHERE tenant_id=?")
-    .run(a.business.id);
+    .run(a.business.id));
   assert.equal(
     (
       await request("/api/auth/accept-invite", "POST", {
@@ -337,9 +337,9 @@ test("activation requires verified owner, approved facts and a unique number, wi
   );
   assert.equal((await admin(route, "PATCH", { status: "active" })).status, 409);
   assert.ok(
-    app.db
+    (await app.db
       .prepare("SELECT COUNT(*) AS count FROM operator_audit WHERE tenant_id=?")
-      .get(a.business.id).count >= 5,
+      .get(a.business.id)).count >= 5,
   );
 });
 
@@ -372,14 +372,14 @@ test("voice uses approved snapshot, admission limits infrastructure concurrency,
   assert.equal(first.status, 200, JSON.stringify(first.data));
   assert.match(first.data.assistant.firstMessage, /Ich bin eine KI/);
   assert.equal((await hook("assistant-request", "call-overflow")).status, 503);
-  let saved = getProfile(app.db, a.business.id);
-  saved = updateProfile(
+  let saved = (await getProfile(app.db, a.business.id));
+  saved = (await updateProfile(
     app.db,
     a.business.id,
     saved.version,
     { services: "NUR ENTWURF" },
     "web",
-  );
+  ));
   const knowledge = await hook("tool-calls", "call-a", {
     toolCallList: [
       {
@@ -515,7 +515,7 @@ test("missing end reports recover through read-only provider lookup and produce 
     undefined,
     { "x-vapi-secret": "fixture-project-secret" },
   );
-  app.db.prepare("UPDATE calls SET status='report_missing'").run();
+  (await app.db.prepare("UPDATE calls SET status='report_missing'").run());
   let requests = 0;
   const result = await reconcileCalls(app.db, config, {
     fetchImpl: async (url, options) => {
@@ -540,9 +540,9 @@ test("missing end reports recover through read-only provider lookup and produce 
   });
   assert.equal(requests, 1);
   assert.equal(
-    app.db
+    (await app.db
       .prepare("SELECT COUNT(*) AS n FROM outbox WHERE kind='summary'")
-      .get().n,
+      .get()).n,
     1,
   );
 });
@@ -550,10 +550,10 @@ test("missing end reports recover through read-only provider lookup and produce 
 test("retention keeps recent idempotent results and exports never include sessions, passwords or invitation secrets", async (t) => {
   const { app, admin, provision } = await setup(t);
   const a = await provision();
-  idempotent(app.db, a.business.id, "fixture", "recent", {}, () => ({
+  (await idempotent(app.db, a.business.id, "fixture", "recent", {}, () => ({
     success: true,
-  }));
-  app.db
+  })));
+  (await app.db
     .prepare("INSERT INTO messages VALUES(?,?,?,?,?,?)")
     .run(
       randomUUID(),
@@ -562,14 +562,14 @@ test("retention keeps recent idempotent results and exports never include sessio
       "old private content",
       "web",
       "2020-01-01T00:00:00.000Z",
-    );
-  applyRetention(app.db);
+    ));
+  (await applyRetention(app.db));
   assert.equal(
-    app.db.prepare("SELECT COUNT(*) AS count FROM idempotency").get().count,
+    (await app.db.prepare("SELECT COUNT(*) AS count FROM idempotency").get()).count,
     1,
   );
   assert.equal(
-    app.db.prepare("SELECT COUNT(*) AS count FROM messages").get().count,
+    (await app.db.prepare("SELECT COUNT(*) AS count FROM messages").get()).count,
     0,
   );
   const exported = await admin(
@@ -590,42 +590,42 @@ test("migration preserves existing account and approved facts; newer schemas are
   old.exec(
     "CREATE TABLE businesses (id TEXT PRIMARY KEY,name TEXT NOT NULL,owner_phone TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,phone_verified INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL)",
   );
-  old
+  (await old
     .prepare(
       "INSERT INTO businesses VALUES('legacy','Old owner','+4915000000010','unused',0,'2026-01-01')",
     )
-    .run();
+    .run());
   old.exec(
     "CREATE TABLE profiles(tenant_id TEXT PRIMARY KEY,draft TEXT NOT NULL,approved TEXT,version INTEGER NOT NULL DEFAULT 1,approved_version INTEGER,updated_at TEXT NOT NULL)",
   );
-  old
+  (await old
     .prepare("INSERT INTO profiles VALUES('legacy',?,?,2,2,'2026-01-01')")
-    .run(JSON.stringify(profile), JSON.stringify(profile));
+    .run(JSON.stringify(profile), JSON.stringify(profile)));
   old.close();
-  const migrated = openDatabase(path);
+  const migrated = (await openDatabase(path));
   assert.equal(
-    migrated.prepare("SELECT name FROM businesses WHERE id='legacy'").get()
+    (await migrated.prepare("SELECT name FROM businesses WHERE id='legacy'").get())
       .name,
     "Old owner",
   );
   assert.equal(
-    migrated
+    (await migrated
       .prepare("SELECT role FROM business_access WHERE tenant_id='legacy'")
-      .get().role,
+      .get()).role,
     "owner",
   );
   assert.equal(
-    getProfile(migrated, "legacy").approved.services,
+    (await getProfile(migrated, "legacy")).approved.services,
     "Heizungswartung",
   );
-  assert.equal(migrated.prepare("PRAGMA user_version").get().user_version, 2);
+  assert.equal((await migrated.prepare("PRAGMA user_version").get()).user_version, 2);
   assert.equal(
-    migrated.prepare("SELECT owner_email,clerk_user_id FROM businesses WHERE id='legacy'").get().owner_email,
+    (await migrated.prepare("SELECT owner_email,clerk_user_id FROM businesses WHERE id='legacy'").get()).owner_email,
     null,
   );
   migrated.exec("PRAGMA user_version=999");
   migrated.close();
-  assert.throws(() => openDatabase(path), /newer/);
+  await assert.rejects(async () => (await openDatabase(path)), /newer/);
 });
 
 test("failed migration rolls back schema additions and preserves existing records", async (t) => {
@@ -636,29 +636,29 @@ test("failed migration rolls back schema additions and preserves existing record
   old.exec(
     "CREATE TABLE retained(value TEXT); INSERT INTO retained VALUES('keep me'); CREATE TABLE business_access(unexpected TEXT)",
   );
-  const before = old
+  const before = (await old
     .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-    .all()
+    .all())
     .map((row) => row.name);
   old.close();
-  assert.throws(() => openDatabase(path), /business_access/);
+  await assert.rejects(async () => (await openDatabase(path)), /business_access/);
   const unchanged = new DatabaseSync(path);
   try {
     assert.deepEqual(
-      unchanged
+      (await unchanged
         .prepare(
           "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
         )
-        .all()
+        .all())
         .map((row) => row.name),
       before,
     );
     assert.equal(
-      unchanged.prepare("SELECT value FROM retained").get().value,
+      (await unchanged.prepare("SELECT value FROM retained").get()).value,
       "keep me",
     );
     assert.equal(
-      unchanged.prepare("PRAGMA user_version").get().user_version,
+      (await unchanged.prepare("PRAGMA user_version").get()).user_version,
       0,
     );
   } finally {
@@ -761,10 +761,10 @@ test("invited owners sign back in with their normalized email, not their phone",
 
 test("existing operators gain email login without changing their account or password", async (t) => {
   const { app, request, operator } = await setup(t);
-  app.db.prepare("UPDATE businesses SET owner_email=NULL WHERE id=?").run(operator.user.id);
-  assert.throws(() => bootstrapOperator(app.db, {}), /Set ADMIN_EMAIL/);
-  bootstrapOperator(app.db, { adminEmail: "operator@example.invalid" });
-  bootstrapOperator(app.db, {});
+  (await app.db.prepare("UPDATE businesses SET owner_email=NULL WHERE id=?").run(operator.user.id));
+  await assert.rejects(async () => (await bootstrapOperator(app.db, {})), /Set ADMIN_EMAIL/);
+  (await bootstrapOperator(app.db, { adminEmail: "operator@example.invalid" }));
+  (await bootstrapOperator(app.db, {}));
   const result = await request("/api/auth/login", "POST", {
     email: "operator@example.invalid", password: "fixture-operator-password",
   });
@@ -783,9 +783,9 @@ test("operator can configure a customer's WhatsApp recipient and cannot provisio
   assert.equal((await admin("/api/operator/businesses", "POST", {
     businessName: "Conflicting owner", phone: recipient, email: "collision@example.invalid",
   })).status, 409);
-  app.db.prepare("INSERT INTO outbox VALUES(?,?,?,?,?,?,?)").run(
+  (await app.db.prepare("INSERT INTO outbox VALUES(?,?,?,?,?,?,?)").run(
     "in-flight", a.business.id, "summary", "{}", "sending", "Provider request in flight", new Date().toISOString(),
-  );
+  ));
   assert.equal((await admin(route, "POST", { phone: "+4915444444444" })).status, 409);
   assert.equal((await admin(`/api/operator/businesses/${a.business.id}/state`)).data.whatsapp.recipient, recipient);
 });

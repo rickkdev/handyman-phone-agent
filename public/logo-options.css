@@ -1,0 +1,30 @@
+.comparison { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:15px 32px; border-bottom:1px solid #e8e3ee; background:#fff; font-size:11px; color:#73697e; }
+.comparison nav { display:flex; gap:5px; }
+.comparison nav a { padding:9px 15px; border-radius:20px; color:#62586d; }
+.comparison nav a[aria-current="true"] { background:#2b2541; color:#fff; }
+.option-nav { max-width:1180px; height:100px; }
+.option-brand { gap:12px; color:#000; font-size:24px; font-weight:650; letter-spacing:-.8px; }
+.logo-frame { display:inline-flex; align-items:center; justify-content:center; width:42px; height:38px; flex:none; background:#fff; }
+.option-brand .logo-frame img, .logo-frame img { display:block; width:100%; height:100%; object-fit:contain; mix-blend-mode:multiply; }
+.option-nav { background:#fff; }
+body { background:#fff; }
+.option-hero { max-width:1250px; padding:48px 55px 56px; min-height:630px; background:#fcfbff; border-radius:20px; }
+.option-copy h2 { font-size:clamp(42px,4.4vw,62px); }
+.option-visual { height:520px; }
+.option-visual:before { inset:0 -10px; }
+.call-step { left:-15px; }
+.phone-slot { transform:scale(.92); transform-origin:top center; }
+.option-call { box-shadow:0 12px 30px #65547e12; }
+.result-caption { margin-top:-20px; }
+.wa-avatar { background:#fff; }
+.wa-avatar img { width:26px; height:24px; object-fit:contain; }
+.option-call .call-symbol { background:#fff; }
+.call-symbol img { width:24px; height:24px; object-fit:contain; mix-blend-mode:multiply; }
+.benefits { max-width:1180px; margin:auto; padding:50px 20px; display:grid; grid-template-columns:repeat(3,1fr); gap:35px; }
+.benefits span { font-size:10px; color:#887b95; }
+.benefits h2 { font-size:17px; font-weight:500; line-height:1.55; letter-spacing:-.4px; margin:14px 0 0; }
+.closing { max-width:1140px; margin:0 auto 35px; padding:35px 0; display:flex; align-items:center; gap:20px; border-top:1px solid #e8e3ee; }
+.closing p { font-size:14px; line-height:1.6; margin:0; }
+.closing-name { margin-left:auto; font-size:20px; font-weight:650; letter-spacing:-.6px; color:#000; }
+#preview-feedback { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#2b2541; color:white; padding:15px 22px; border-radius:14px; max-width:90vw; width:max-content; z-index:5; font-size:12px; }
+@media(max-width:700px) { .comparison { padding:12px 15px; flex-wrap:wrap; justify-content:center; gap:8px; } .comparison-note { display:none; } .comparison nav a { padding:9px 12px; } .option-nav { height:84px; padding:0 22px; } .option-brand { font-size:22px; } .option-login { padding:9px 12px; } .logo-frame { width:34px; height:32px; } .option-hero { margin:0 10px; padding:32px 18px; min-height:0; } .option-copy h2 { font-size:42px; } .option-visual { margin-top:35px; height:490px; } .call-step { left:0; } .benefits { grid-template-columns:1fr; gap:28px; padding:35px 28px; } .closing { margin:0 28px 25px; padding-top:25px; gap:12px; } .closing p { font-size:12px; } .closing-name { display:none; } }

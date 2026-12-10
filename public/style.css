@@ -572,8 +572,40 @@ dialog::backdrop {
   text-underline-offset: 4px;
 }
 .landing-hero {
+  position: relative;
+  isolation: isolate;
   background: #fcfbff;
   overflow: hidden;
+}
+.landing-hero::before,
+.landing-hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: clamp(90px, 12vw, 180px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(from 30deg, #e9e1f6, #a58abd, #d7c6ec, #f8f3ff, #bba1d3, #e9e1f6);
+  mask: radial-gradient(circle, transparent 43%, #000 44%);
+  box-shadow: inset 6px 6px 14px #ffffffb3, inset -8px -8px 18px #74558940;
+  animation: hero-orbit 12s ease-in-out infinite alternate;
+}
+.landing-hero::before {
+  top: 105px;
+  left: max(-35px, calc(50% - 650px));
+  transform: rotate(-28deg) scaleY(.72);
+}
+.landing-hero::after {
+  top: 210px;
+  right: max(-35px, calc(50% - 650px));
+  width: clamp(80px, 10vw, 150px);
+  background: conic-gradient(from 70deg, #eff1d7, #b7c28f, #dce5bc, #fbfcec, #c0cd9c, #eff1d7);
+  transform: rotate(32deg) scaleY(.72);
+  animation-delay: -6s;
+}
+@keyframes hero-orbit {
+  to { translate: 0 -22px; rotate: 18deg; }
 }
 .landing-hero-inner {
   width: min(1190px, calc(100% - 64px));
@@ -2272,6 +2304,7 @@ dialog::backdrop {
   100% { opacity: 0; visibility: hidden; transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
+  .landing-hero::before, .landing-hero::after { animation: none; }
   .soap-bubble, .bubble-burst { display: none; }
   .soap-wave i { animation: none; }
   .whatsapp-card { animation: none; opacity: 1; }
@@ -2313,6 +2346,9 @@ dialog::backdrop {
     display: none;
   }
   .landing-hero-inner { padding: 48px 0 30px; }
+  .landing-hero::before, .landing-hero::after { top: 7px; width: 64px; }
+  .landing-hero::before { left: -22px; }
+  .landing-hero::after { right: -22px; }
   .landing-copy h1 {
     font-size: clamp(43px, 11vw, 59px);
     letter-spacing: -2px;

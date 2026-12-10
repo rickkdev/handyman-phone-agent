@@ -9,29 +9,34 @@
   <link rel="stylesheet" href="/hero-options.css">
   <script src="/hero-options.js" defer></script>
 </head>
-<body data-variant="a">
+<body>
   <div class="option-bar" aria-label="Hero-Varianten">
     <a href="/">← Zur Website</a>
-    <div class="option-buttons" role="group" aria-label="Layout wählen">
-      <button data-option="a" aria-pressed="true">A <span>Geteilt</span></button>
-      <button data-option="b" aria-pressed="false">B <span>Zentriert</span></button>
-      <button data-option="c" aria-pressed="false">C <span>Ablauf</span></button>
-    </div>
-    <span class="prototype-label">Designvorschau</span>
+    <nav class="option-buttons" aria-label="Zu einer Variante springen">
+      <a href="#a">A <span>Geteilt</span></a>
+      <a href="#b">B <span>Zentriert</span></a>
+      <a href="#c">C <span>Ablauf</span></a>
+    </nav>
+    <span class="prototype-label">3 animierte Varianten</span>
   </div>
   <header class="option-nav"><a class="option-brand" href="/"><img src="/icon.svg" alt="">bürohelfer</a><nav aria-label="Beispielnavigation"><span>So funktioniert’s</span><span>Vorteile</span></nav><a class="option-login" href="/login">Anmelden ↗</a></header>
   <main>
+    <div class="gallery-intro"><span>Designvorschau</span><h1>Drei Ideen. Mit dem ganzen Ablauf.</h1><p>Alle Varianten stehen untereinander. Die Animation startet beim Ansehen. Mit „Erneut abspielen“ können Sie sie wiederholen.</p></div>
+    <div id="options"></div>
+    <template id="hero-template">
+      <section class="hero-option">
+        <header class="variant-heading"><div><h2 class="variant-title"></h2><p class="variant-reason"></p></div><button class="replay-button" type="button">↻ Erneut abspielen</button></header>
     <section class="option-hero">
       <div class="option-copy">
         <p class="option-kicker">Weniger Unterbrechung. Mehr Handwerk.</p>
-        <h1>Ein Anruf kommt.<br><em>Der Kopf bleibt frei.</em></h1>
+        <h2>Ein Anruf kommt.<br><em>Der Kopf bleibt frei.</em></h2>
         <p class="option-intro">bürohelfer hört zu, klärt das Anliegen und schickt das Wesentliche in Ihr WhatsApp.</p>
         <button class="option-cta" type="button">Demo vereinbaren <span>↗</span></button>
         <p class="demo-feedback" role="status" hidden>Designvorschau · Auf der Website führt dieser Button zur Demo-Buchung.</p>
       </div>
       <div class="option-visual" aria-label="Beispiel: vom Anruf zur WhatsApp-Zusammenfassung">
         <article class="call-step"><span class="step-number">01 / Der Anruf</span><div class="option-call"><span class="call-symbol">↗</span><div><strong>Lisa Bergmann ruft an</strong><small>bürohelfer nimmt entgegen</small></div><span class="call-dot"></span></div><p>Sie arbeiten weiter.<br>Ihr Empfang hört zu.</p></article>
-        <article class="process-step"><span class="step-number">02 / Der Empfang</span><div class="option-bubble" aria-hidden="true"><div class="option-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><p>Anliegen geklärt.<br>Das Wesentliche erfasst.</p></article>
+        <article class="process-step"><span class="step-number">02 / Der Empfang</span><span class="option-burst" aria-hidden="true"></span><div class="option-bubble" aria-hidden="true"><div class="option-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><p>Anliegen geklärt.<br>Das Wesentliche erfasst.</p></article>
         <article class="result-step"><span class="step-number">03 / Bei Ihnen</span><div class="phone-slot"><div class="whatsapp-card">
           <div class="iphone-screen"><div class="iphone-status"><span>9:41</span><span class="iphone-island"></span><span>▮▮▮ ▰</span></div>
           <div class="wa-header"><span class="wa-back">‹</span><span class="wa-avatar"><img src="/icon.svg" alt=""></span><div><strong>bürohelfer</strong><small>WhatsApp · Beispiel</small></div><span class="wa-phone">⌕</span></div>
@@ -40,7 +45,8 @@
         </div></div><p class="result-caption">Ein Anruf. Alles Wichtige in Ihrem WhatsApp.</p></article>
       </div>
     </section>
-    <aside class="option-description"><span id="option-label">Option A · Geteilt</span><p id="option-reason">Text und Ergebnis auf einen Blick. Das Telefon bekommt einen festen Platz neben der Botschaft.</p><span class="recommendation">Empfehlung</span></aside>
+      </section>
+    </template>
   </main>
 </body>
 </html>

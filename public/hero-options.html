@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hero-Optionen · bürohelfer</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/hero-options.css">
+  <script src="/hero-options.js" defer></script>
+</head>
+<body data-variant="a">
+  <div class="option-bar" aria-label="Hero-Varianten">
+    <a href="/">← Zur Website</a>
+    <div class="option-buttons" role="group" aria-label="Layout wählen">
+      <button data-option="a" aria-pressed="true">A <span>Geteilt</span></button>
+      <button data-option="b" aria-pressed="false">B <span>Zentriert</span></button>
+      <button data-option="c" aria-pressed="false">C <span>Ablauf</span></button>
+    </div>
+    <span class="prototype-label">Designvorschau</span>
+  </div>
+  <header class="option-nav"><a class="option-brand" href="/"><img src="/icon.svg" alt="">bürohelfer</a><nav aria-label="Beispielnavigation"><span>So funktioniert’s</span><span>Vorteile</span></nav><a class="option-login" href="/login">Anmelden ↗</a></header>
+  <main>
+    <section class="option-hero">
+      <div class="option-copy">
+        <p class="option-kicker">Weniger Unterbrechung. Mehr Handwerk.</p>
+        <h1>Ein Anruf kommt.<br><em>Der Kopf bleibt frei.</em></h1>
+        <p class="option-intro">bürohelfer hört zu, klärt das Anliegen und schickt das Wesentliche in Ihr WhatsApp.</p>
+        <button class="option-cta" type="button">Demo vereinbaren <span>↗</span></button>
+        <p class="demo-feedback" role="status" hidden>Designvorschau · Auf der Website führt dieser Button zur Demo-Buchung.</p>
+      </div>
+      <div class="option-visual" aria-label="Beispiel: vom Anruf zur WhatsApp-Zusammenfassung">
+        <article class="call-step"><span class="step-number">01 / Der Anruf</span><div class="option-call"><span class="call-symbol">↗</span><div><strong>Lisa Bergmann ruft an</strong><small>bürohelfer nimmt entgegen</small></div><span class="call-dot"></span></div><p>Sie arbeiten weiter.<br>Ihr Empfang hört zu.</p></article>
+        <article class="process-step"><span class="step-number">02 / Der Empfang</span><div class="option-bubble" aria-hidden="true"><div class="option-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><p>Anliegen geklärt.<br>Das Wesentliche erfasst.</p></article>
+        <article class="result-step"><span class="step-number">03 / Bei Ihnen</span><div class="phone-slot"><div class="whatsapp-card">
+          <div class="iphone-screen"><div class="iphone-status"><span>9:41</span><span class="iphone-island"></span><span>▮▮▮ ▰</span></div>
+          <div class="wa-header"><span class="wa-back">‹</span><span class="wa-avatar"><img src="/icon.svg" alt=""></span><div><strong>bürohelfer</strong><small>WhatsApp · Beispiel</small></div><span class="wa-phone">⌕</span></div>
+          <div class="wa-conversation"><span class="wa-day">Heute</span><div class="wa-message wa-incoming"><p class="wa-message-title">📞 <strong>Neuer Anruf</strong></p><div class="wa-details"><p><span>👤</span><span><strong>Lisa Bergmann</strong><br><span class="example-number">+49 89 555 01 234</span></span></p><p><span>🔧</span><span>Heizung · Klopfgeräusche</span></p><p><span>🕒</span><span>Rückruf gewünscht<br><strong>Heute Nachmittag</strong></span></p></div><p>Frau Bergmann berichtet von klopfenden Geräuschen an ihrer Heizung. Sie bittet um einen Rückruf heute Nachmittag, um das weitere Vorgehen zu besprechen.<span class="wa-time-space"></span></p><span class="wa-time">10:42</span></div></div>
+          <div class="wa-compose"><span class="wa-plus">＋</span><span class="wa-input">Nachricht</span><span class="wa-mic">♩</span></div><div class="iphone-home"><span></span></div></div>
+        </div></div><p class="result-caption">Ein Anruf. Alles Wichtige in Ihrem WhatsApp.</p></article>
+      </div>
+    </section>
+    <aside class="option-description"><span id="option-label">Option A · Geteilt</span><p id="option-reason">Text und Ergebnis auf einen Blick. Das Telefon bekommt einen festen Platz neben der Botschaft.</p><span class="recommendation">Empfehlung</span></aside>
+  </main>
+</body>
+</html>

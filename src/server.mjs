@@ -921,7 +921,9 @@ export function createApp(config) {
         requested = decodeURIComponent(path);
       if (requested.split(/[\\/]/).some((part) => part.startsWith(".")))
         fail(404, "Datei nicht gefunden.");
-      const relative = extname(requested) ? requested : "/index.html";
+      const relative = ["/hero-options", "/hero-options/"].includes(requested)
+        ? "/hero-options.html"
+        : extname(requested) ? requested : "/index.html";
       const file = resolve(publicRoot, `.${relative}`);
       if (!file.startsWith(`${publicRoot}${sep}`) || !mime[extname(file)])
         fail(404, "Datei nicht gefunden.");

@@ -1005,7 +1005,7 @@ export function createApp(config, { voiceFetch = fetch } = {}) {
           "style-src 'self' 'unsafe-inline'",
           "img-src 'self' data: https://img.clerk.com",
           "media-src 'self' blob:",
-          `connect-src 'self' wss://api.vapi.ai ${config.clerkFrontendOrigin} https://*.protect.clerk.com:* https://clerk-telemetry.com https://*.clerk-telemetry.com`,
+          `connect-src 'self' wss://api.vapi.ai wss://*.vapi.ai ${config.clerkFrontendOrigin} https://*.protect.clerk.com:* https://clerk-telemetry.com https://*.clerk-telemetry.com`,
           "worker-src 'self' blob:",
           "frame-src 'self' https://challenges.cloudflare.com https://*.protect.clerk.com",
           "frame-ancestors 'none'",

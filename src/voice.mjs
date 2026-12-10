@@ -86,7 +86,8 @@ export async function startBrowserCall(
       !providerId ||
       call.type !== "vapi.websocketCall" ||
       url.protocol !== "wss:" ||
-      url.hostname !== "api.vapi.ai" ||
+      (url.hostname !== "api.vapi.ai" &&
+        !/^phone-call-websocket\.[a-z0-9-]+\.vapi\.ai$/.test(url.hostname)) ||
       url.port || url.username || url.password
     )
       throw new Error("Invalid browser transport");

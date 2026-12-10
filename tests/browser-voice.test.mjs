@@ -58,7 +58,7 @@ async function setup(t, overrides = {}, voiceFetch = async () => {
     }
     return { tenantId, request: ownRequest, headers };
   };
-  return { app, config, request, owner };
+  return { app, config, origin, request, owner };
 }
 
 function providerResponse(id = randomUUID()) {
@@ -99,6 +99,51 @@ test("browser call sends the real inbound assistant and preserves the approved k
   assert.equal((await north.request("/api/profile/approve", "POST", { version: changed.data.version })).status, 200);
   assert.deepEqual(JSON.parse(tools(app, config, providerId).results[0].result).profile, initialKnowledge);
   assert.equal(app.db.prepare("SELECT profile_snapshot FROM call_metrics WHERE call_id=?").get(started.data.id).profile_snapshot, JSON.stringify(initialKnowledge));
+});
+
+test("browser demo accepts Vapi regional websocket transports", async (t) => {
+  const providerId = randomUUID();
+  const websocketUrl = `wss://phone-call-websocket.aws-us-west-2-backend-production3.vapi.ai/${providerId}/transport`;
+  const { owner } = await setup(t, {}, async () => Response.json({
+    id: providerId,
+    type: "vapi.websocketCall",
+    transport: { websocketCallUrl: websocketUrl },
+  }));
+  const north = await owner();
+  const started = await north.request("/api/demo/voice", "POST", {});
+  assert.equal(started.status, 201, JSON.stringify(started.data));
+  assert.equal(started.data.websocketUrl, websocketUrl);
+});
+
+test("dashboard CSP permits Vapi regional websocket transports", async (t) => {
+  const { origin } = await setup(t);
+  const dashboard = await fetch(`${origin}/login`);
+  const connectSources = dashboard.headers.get("content-security-policy")
+    .split(";").find((directive) => directive.trim().startsWith("connect-src ")).trim().split(/\s+/).slice(1);
+  assert.ok(connectSources.includes("wss://*.vapi.ai"), "dashboard CSP must permit Vapi regional websocket hosts");
+  assert.ok(!connectSources.includes("wss:"), "dashboard CSP must not permit arbitrary websocket hosts");
+});
+
+test("browser demo rejects untrusted websocket hosts, credentials, ports and protocols", async (t) => {
+  for (const websocketUrl of [
+    "wss://phone-call-websocket.aws-us-west-2-backend-production3.vapi.ai.evil.invalid/call/transport",
+    "wss://phone-call-websocket.aws-us-west-2-backend-production3.evilvapi.ai/call/transport",
+    "wss://unrelated.vapi.ai/call/transport",
+    "wss://user:password@phone-call-websocket.aws-us-west-2-backend-production3.vapi.ai/call/transport",
+    "wss://phone-call-websocket.aws-us-west-2-backend-production3.vapi.ai:8443/call/transport",
+    "ws://phone-call-websocket.aws-us-west-2-backend-production3.vapi.ai/call/transport",
+    "https://phone-call-websocket.aws-us-west-2-backend-production3.vapi.ai/call/transport",
+  ]) {
+    const { app, owner } = await setup(t, {}, async () => Response.json({
+      id: randomUUID(),
+      type: "vapi.websocketCall",
+      transport: { websocketCallUrl: websocketUrl },
+    }));
+    const north = await owner();
+    const result = await north.request("/api/demo/voice", "POST", {});
+    assert.equal(result.status, 502, websocketUrl);
+    assert.equal(app.db.prepare("SELECT COUNT(*) AS count FROM calls WHERE status IN ('connecting','in_progress')").get().count, 0);
+  }
 });
 
 test("browser demo works before phone activation and never queues messages on its final report", async (t) => {

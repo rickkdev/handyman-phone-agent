@@ -641,28 +641,12 @@ dialog::backdrop {
   font-size: 11px;
   font-weight: 400;
 }
-.product-preview {
-  width: 100%;
-  max-width: 485px;
-  justify-self: end;
-  padding: 23px 25px 19px;
-  border: 1px solid #e3e8de;
-  border-radius: 15px;
-  background: #fff;
-  box-shadow: 0 24px 70px #29433212, 0 3px 10px #29433208;
-  transform: rotate(1deg);
+.preview-label {
+  color: #879188;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 1.2px;
 }
-.preview-top,
-.preview-footer {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.preview-top > div {
-  display: grid;
-  gap: 4px;
-}
-.preview-mark,
 .benefit-icon {
   display: grid;
   place-items: center;
@@ -671,119 +655,6 @@ dialog::backdrop {
   border-radius: 11px;
   color: #365a3e;
   background: #edf3e6;
-}
-.preview-mark svg {
-  width: 18px;
-}
-.preview-top strong {
-  font-size: 13px;
-}
-.preview-top small {
-  color: #89938b;
-  font-size: 10px;
-}
-.preview-status {
-  margin-left: auto;
-  padding: 6px 9px;
-  border-radius: 20px;
-  color: #496542;
-  background: #eef5e7;
-  font-size: 10px;
-}
-.preview-status i {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin: 0 5px 1px 0;
-  border-radius: 50%;
-  background: #7d9c5e;
-}
-.preview-call {
-  display: grid;
-  gap: 6px;
-  margin-top: 24px;
-  padding: 17px 0;
-  border-top: 1px solid #edf0e9;
-  border-bottom: 1px solid #edf0e9;
-}
-.preview-label {
-  color: #879188;
-  font-size: 9px;
-  font-weight: 650;
-  letter-spacing: 1.2px;
-}
-.preview-call strong {
-  font-size: 18px;
-  font-weight: 600;
-}
-.preview-call small {
-  color: #879188;
-  font-size: 11px;
-}
-.preview-message {
-  display: flex;
-  align-items: start;
-  gap: 11px;
-  margin: 20px 0;
-}
-.message-avatar {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  color: #53644f;
-  background: #f0f2ec;
-  font-size: 9px;
-  font-weight: 650;
-}
-.preview-message p {
-  margin: 0;
-  padding: 12px 14px;
-  border-radius: 3px 12px 12px;
-  color: #526057;
-  background: #f5f7f2;
-  font-size: 12px;
-  line-height: 1.6;
-}
-.preview-details {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  padding: 15px;
-  border: 1px solid #edf0e9;
-  border-radius: 9px;
-}
-.preview-details div {
-  display: grid;
-  gap: 6px;
-}
-.preview-details span {
-  color: #89938b;
-  font-size: 10px;
-}
-.preview-details strong {
-  font-size: 11px;
-  font-weight: 600;
-}
-.preview-footer {
-  justify-content: space-between;
-  padding-top: 17px;
-  color: #60725e;
-  font-size: 10px;
-}
-.preview-footer > span:first-child {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.preview-footer svg {
-  width: 14px;
-  height: 14px;
-}
-.preview-footer > span:last-child {
-  color: #a0a9a0;
 }
 .landing-benefits,
 .landing-how,
@@ -2228,6 +2099,48 @@ dialog::backdrop {
   gap: 4px;
   font-size: 11px;
 }
+/* Small demo animation: call details gather, then resolve into a message. */
+.call-flow {
+  width: 100%; max-width: 485px; justify-self: end; overflow: hidden;
+  border: 1px solid #e3e8de; border-radius: 16px; background: #fff;
+  box-shadow: 0 22px 65px #29433212, 0 3px 10px #29433208;
+}
+.call-flow-head { display: flex; align-items: center; justify-content: space-between; padding: 19px 22px 0; }
+.call-flow-head > div { display: grid; gap: 5px; }
+.call-flow-head strong { font-size: 14px; }
+.flow-replay { width: 30px; height: 30px; border: 1px solid #e5e9e1; border-radius: 50%; color: #536b4e; background: #fff; font-size: 19px; line-height: 1; cursor: pointer; }
+.flow-replay:hover { background: #f3f6ef; }
+.bubble-stage { position: relative; height: 218px; margin: 15px 15px 0; overflow: hidden; border-radius: 11px; background: radial-gradient(ellipse at 50% 30%, #fff 0%, #f8faf5 70%, #f1f5ec 100%); }
+.soap-bubble { position: absolute; display: grid; place-items: center; width: 70px; height: 70px; border: 1px solid #fff; border-radius: 50%; background: radial-gradient(circle at 30% 23%, #ffffffed 0 8%, #fff9 11% 22%, transparent 24%), radial-gradient(circle at 73% 80%, #d2e8de9c, transparent 56%), radial-gradient(circle at 25% 80%, #eadbf28c, transparent 58%), radial-gradient(circle at 75% 20%, #f6e5bb94, transparent 55%), #edf8f7a8; box-shadow: inset 0 0 12px #fff, inset -5px -5px 13px #dce8e7a6, 0 6px 18px #496b4f17; animation: bubble-float 7s ease-in-out infinite; backdrop-filter: blur(1px); }
+.soap-bubble::before { position: absolute; inset: 5px 7px auto; height: 23px; border-radius: 50%; background: linear-gradient(155deg, #fff9, transparent 70%); content: ""; transform: rotate(-24deg); }
+.soap-bubble > span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: #4b7259; background: #ffffff9e; }
+.soap-bubble svg { width: 15px; height: 15px; }
+.bubble-call { top: 38px; left: 18%; animation-name: bubble-call; }
+.bubble-appointment { top: 98px; left: 45%; width: 62px; height: 62px; animation-name: bubble-appointment; }
+.bubble-summary { top: 43px; right: 15%; width: 54px; height: 54px; animation-name: bubble-summary; }
+.bubble-pop { position: absolute; top: 77px; left: calc(50% - 13px); color: #91aa7e; font-size: 26px; opacity: 0; animation: pop-spark 7s ease-out infinite; }
+.whatsapp-card { position: absolute; top: 50%; left: 50%; display: flex; align-items: center; gap: 11px; width: min(335px, calc(100% - 28px)); padding: 13px 14px; border: 1px solid #dfe9df; border-radius: 12px; background: #fff; box-shadow: 0 9px 24px #29433213; opacity: 0; transform: translate(-50%, -40%) scale(.94); animation: whatsapp-arrive 7s ease-in-out infinite; }
+.wa-mark, .wa-check { display: grid; place-items: center; flex: 0 0 auto; width: 33px; height: 33px; border-radius: 50%; color: #426d4c; background: #edf5e9; }
+.wa-mark svg { width: 17px; }
+.whatsapp-card > div { display: grid; gap: 4px; min-width: 0; }
+.wa-label { color: #80907f; font-size: 8px; font-weight: 700; letter-spacing: .9px; }
+.whatsapp-card strong { overflow: hidden; color: #314537; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.whatsapp-card small { color: #77847a; font-size: 10px; }
+.wa-check { width: 22px; height: 22px; margin-left: auto; color: #fff; background: #74945d; }
+.wa-check svg { width: 13px; }
+.flow-stages { display: grid; grid-template-columns: 1fr 1fr; margin: 0; padding: 6px 22px 17px; list-style: none; }
+.flow-stages li { display: flex; align-items: center; gap: 9px; min-height: 48px; border-top: 1px solid #edf0e9; }
+.stage-check { display: grid; place-items: center; flex: 0 0 auto; width: 23px; height: 23px; border-radius: 50%; color: #58744e; background: #eef4e9; font-size: 10px; font-weight: 650; }
+.flow-stages li > div { display: grid; gap: 3px; }
+.flow-stages strong { color: #3a4f3e; font-size: 10px; font-weight: 650; }
+.flow-stages small { color: #879188; font-size: 9px; }
+@keyframes bubble-float { 0%, 8%, 100% { opacity: 0; transform: translateY(8px) scale(.7); } 18%, 72% { opacity: 1; transform: translateY(0) scale(1); } 80%, 100% { opacity: 0; transform: translateY(-4px) scale(.08); } }
+@keyframes bubble-call { 0%, 6%, 100% { opacity: 0; transform: translate(-13px, 8px) scale(.6); } 16%, 70% { opacity: 1; transform: translate(0, 0) scale(1); } 79%, 100% { opacity: 0; transform: translate(62px, 37px) scale(.08); } }
+@keyframes bubble-appointment { 0%, 24%, 100% { opacity: 0; transform: translateY(14px) scale(.6); } 33%, 70% { opacity: 1; transform: translateY(0) scale(1); } 79%, 100% { opacity: 0; transform: translate(4px, -24px) scale(.08); } }
+@keyframes bubble-summary { 0%, 42%, 100% { opacity: 0; transform: translate(13px, 8px) scale(.6); } 50%, 70% { opacity: 1; transform: translate(0, 0) scale(1); } 79%, 100% { opacity: 0; transform: translate(-65px, 35px) scale(.08); } }
+@keyframes pop-spark { 0%, 68%, 100% { opacity: 0; transform: scale(.2); } 72% { opacity: .9; transform: scale(1.2); } 79% { opacity: 0; transform: scale(1.5); } }
+@keyframes whatsapp-arrive { 0%, 70% { opacity: 0; transform: translate(-50%, -40%) scale(.92); } 80%, 94% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .soap-bubble, .bubble-pop, .whatsapp-card { animation: none; } .soap-bubble, .bubble-pop { display: none; } .whatsapp-card { opacity: 1; transform: translate(-50%, -50%); } }
 @media (max-width: 900px) {
   .landing-hero-inner {
     grid-template-columns: minmax(0, 1fr) minmax(340px, 0.9fr);
@@ -2287,12 +2200,13 @@ dialog::backdrop {
   .landing-actions {
     gap: 15px 20px;
   }
-  .product-preview {
+  .product-preview,
+  .call-flow {
     max-width: 490px;
     justify-self: center;
-    padding: 19px;
     transform: none;
   }
+  .call-flow { padding: 0; }
   .landing-benefits {
     padding: 64px 0;
   }

@@ -26,7 +26,13 @@ export function bootstrapOperator(db, config) {
   const operator = db
     .prepare("SELECT tenant_id FROM business_access WHERE role='operator'")
     .get();
-  if (operator) return;
+  if (operator) {
+    if (config.adminEmail)
+      db.prepare("UPDATE businesses SET owner_email=? WHERE id=?").run(config.adminEmail, operator.tenant_id);
+    const account = db.prepare("SELECT owner_email FROM businesses WHERE id=?").get(operator.tenant_id);
+    if (!account.owner_email) throw new Error("Set ADMIN_EMAIL for operator email login.");
+    return;
+  }
   if (!config.operatorPhone || !config.operatorPassword) {
     if (config.privateEnrollment)
       throw new Error(
@@ -42,8 +48,10 @@ export function bootstrapOperator(db, config) {
     throw new Error(
       "Operator phone is already an owner account. Use a separate operator identity.",
     );
+  if (!config.adminEmail) throw new Error("Set ADMIN_EMAIL for operator email login.");
   const result = register(db, {
     businessName: "Werkannahme Betrieb",
+    email: config.adminEmail,
     phone: config.operatorPhone,
     password: config.operatorPassword,
   });

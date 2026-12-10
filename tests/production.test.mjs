@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createApp } from "../src/server.mjs";
+import { bootstrapOperator } from "../src/control.mjs";
 import {
   getProfile,
   updateProfile,
@@ -43,6 +44,7 @@ async function setup(t, overrides = {}) {
     privateEnrollment: true,
     enforceLifecycle: true,
     operatorPhone: "+4915000000001",
+    adminEmail: "operator@example.invalid",
     operatorPassword: "fixture-operator-password",
     voiceEnabled: false,
     deliveryEnabled: false,
@@ -75,9 +77,9 @@ async function setup(t, overrides = {}) {
       headers: response.headers,
     };
   };
-  const signIn = async (phone, password) => {
+  const signIn = async (email, password) => {
     const result = await request("/api/auth/login", "POST", {
-      phone,
+      email,
       password,
     });
     assert.equal(result.status, 200, JSON.stringify(result.data));
@@ -87,7 +89,7 @@ async function setup(t, overrides = {}) {
       user: result.data.user,
     };
   };
-  const operator = await signIn(config.operatorPhone, config.operatorPassword);
+  const operator = await signIn(config.adminEmail, config.operatorPassword);
   const admin = (path, method, body) => request(path, method, body, operator);
   const provision = async (phone = "+4915111111111", name = "Betrieb Nord") => {
     const result = await admin("/api/operator/businesses", "POST", {
@@ -670,7 +672,7 @@ test("forwarded client addresses affect login limits only through an explicitly 
     const result = await plain.request(
       "/api/auth/login",
       "POST",
-      { phone: "+4915000000099", password: "wrong-password" },
+      { email: "unknown@example.invalid", password: "wrong-password" },
       undefined,
       { "x-forwarded-for": `192.0.2.${index + 1}` },
     );
@@ -681,7 +683,7 @@ test("forwarded client addresses affect login limits only through an explicitly 
       await plain.request(
         "/api/auth/login",
         "POST",
-        { phone: "+4915000000099", password: "wrong-password" },
+        { email: "unknown@example.invalid", password: "wrong-password" },
         undefined,
         { "x-forwarded-for": "198.51.100.1" },
       )
@@ -693,7 +695,7 @@ test("forwarded client addresses affect login limits only through an explicitly 
     const result = await proxied.request(
       "/api/auth/login",
       "POST",
-      { phone: "+4915000000099", password: "wrong-password" },
+      { email: "unknown@example.invalid", password: "wrong-password" },
       undefined,
       { "x-forwarded-for": `192.0.2.${index + 1}, 198.51.100.10` },
     );
@@ -704,7 +706,7 @@ test("forwarded client addresses affect login limits only through an explicitly 
       await proxied.request(
         "/api/auth/login",
         "POST",
-        { phone: "+4915000000099", password: "wrong-password" },
+        { email: "unknown@example.invalid", password: "wrong-password" },
         undefined,
         { "x-forwarded-for": "192.0.2.99, 198.51.100.10" },
       )
@@ -716,11 +718,57 @@ test("forwarded client addresses affect login limits only through an explicitly 
       await proxied.request(
         "/api/auth/login",
         "POST",
-        { phone: "+4915000000099", password: "wrong-password" },
+        { email: "unknown@example.invalid", password: "wrong-password" },
         undefined,
         { "x-forwarded-for": "198.51.100.11" },
       )
     ).status,
     401,
   );
+});
+
+
+test("invited owners sign back in with their normalized email, not their phone", async (t) => {
+  const { request, provision } = await setup(t);
+  const a = await provision();
+  const b = await provision("+4915222222222", "Betrieb Süd");
+  const password = "fixture-owner-email-password";
+  assert.equal((await request("/api/auth/accept-invite", "POST", {
+    token: a.invite.token, password,
+  })).status, 200);
+  const signedIn = await request("/api/auth/login", "POST", {
+    email: `  ${a.business.email.toUpperCase()}  `, password,
+  });
+  assert.equal(signedIn.status, 200);
+  assert.equal(signedIn.data.user.id, a.business.id);
+  const wrongPassword = await request("/api/auth/login", "POST", {
+    email: a.business.email, password: "incorrect-password",
+  });
+  const unknownEmail = await request("/api/auth/login", "POST", {
+    email: "unknown@example.invalid", password,
+  });
+  assert.equal(wrongPassword.status, 401);
+  assert.equal(unknownEmail.status, 401);
+  assert.equal(wrongPassword.data.error, unknownEmail.data.error);
+  assert.equal((await request("/api/auth/login", "POST", {
+    email: b.business.email, password,
+  })).status, 401);
+  assert.equal((await request("/api/auth/login", "POST", {
+    phone: a.business.phone, password,
+  })).status, 400);
+});
+
+
+test("existing operators gain email login without changing their account or password", async (t) => {
+  const { app, request, operator } = await setup(t);
+  app.db.prepare("UPDATE businesses SET owner_email=NULL WHERE id=?").run(operator.user.id);
+  assert.throws(() => bootstrapOperator(app.db, {}), /Set ADMIN_EMAIL/);
+  bootstrapOperator(app.db, { adminEmail: "operator@example.invalid" });
+  bootstrapOperator(app.db, {});
+  const result = await request("/api/auth/login", "POST", {
+    email: "operator@example.invalid", password: "fixture-operator-password",
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.data.user.id, operator.user.id);
+  assert.equal(result.data.user.role, "operator");
 });

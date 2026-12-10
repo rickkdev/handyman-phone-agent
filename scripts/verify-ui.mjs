@@ -16,6 +16,7 @@ const evidence = resolve(
 await mkdir(evidence, { recursive: true });
 const dataDir = await mkdtemp(join(tmpdir(), "werkannahme-ui-"));
 const operatorPhone = "+4915110000000";
+const operatorEmail = "operator@example.invalid";
 const password = `isolated-verification-${randomBytes(18).toString("hex")}`;
 const oldEnvironment = { ...process.env };
 Object.assign(process.env, {
@@ -25,6 +26,7 @@ Object.assign(process.env, {
   HOST: "127.0.0.1",
   REFERENCE_ENV_PATH: join(dataDir, "no-reference-env"),
   OPERATOR_PHONE: operatorPhone,
+  ADMIN_EMAIL: operatorEmail,
   OPERATOR_PASSWORD: password,
   ENABLE_VOICE_WEBHOOK: "0",
   ENABLE_WHATSAPP_WEBHOOK: "0",
@@ -208,7 +210,7 @@ try {
     assert.equal(await page.locator('[data-auth="register"]').count(), 0);
   });
   await step("private login", async () => {
-    await page.locator('#auth-form [name="phone"]').fill(operatorPhone);
+    await page.locator('#auth-form [name="email"]').fill(operatorEmail);
     await page.locator('#auth-form [name="password"]').fill(password);
     await page.locator('#auth-form button[type="submit"]').click();
     await page.locator("#create-business-form").waitFor();
@@ -322,15 +324,21 @@ try {
   let ownerOne, ownerTwo;
   await step("owner invitation", async () => {
     ownerOne = await acceptInvite(
-      await browser.newContext({ baseURL: origin }),
+      await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 900 } }),
       businesses[0].invite,
       `${password}-owner-one`,
     );
     ownerTwo = await acceptInvite(
-      await browser.newContext({ baseURL: origin }),
+      await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 900 } }),
       businesses[1].invite,
       `${password}-owner-two`,
     );
+    await responseAfter(ownerOne, "/api/auth/logout", () => ownerOne.locator("#logout").click());
+    await ownerOne.goto(`${origin}/login`);
+    await ownerOne.locator('#auth-form [name="email"]').fill("OWNER1@EXAMPLE.INVALID");
+    await ownerOne.locator('#auth-form [name="password"]').fill(`${password}-owner-one`);
+    await ownerOne.locator('#auth-form button[type="submit"]').click();
+    await ownerOne.locator(".shell").waitFor();
     assert.equal(await ownerOne.locator("#create-business-form").count(), 0);
     assert.equal(await ownerOne.locator("#back-businesses").count(), 0);
   });

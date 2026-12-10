@@ -7,7 +7,7 @@ This procedure prepares one application process with SQLite on persistent storag
 1. Use Node 24 or later. Run `npm run verify` at the deployed revision before release.
 2. Attach persistent storage and set an absolute `APP_DATA_DIR`. The database is `app.sqlite` within that directory.
 3. Inject an HTTPS `APP_PUBLIC_ORIGIN` and a random `WEBHOOK_SECRET` of at least 32 characters through the host's secret mechanism.
-4. Supply `OPERATOR_PHONE` and `OPERATOR_PASSWORD` together for first operator setup. Use international telephone format and a password of at least 12 characters. Remove both bootstrap variables after operator creation if desired. The account persists in the database.
+4. Supply `ADMIN_EMAIL`, `OPERATOR_PHONE`, and `OPERATOR_PASSWORD` for first operator setup. Login uses the email address and password. The contact phone uses international format. Use a password of at least 12 characters. Remove `OPERATOR_PHONE` and `OPERATOR_PASSWORD` after operator creation if desired. Keep `ADMIN_EMAIL` for Clerk operator access. For an existing operator without a stored email, set `ADMIN_EMAIL` and restart. The existing account, password, and role persist.
 5. Run `node scripts/start.mjs`. The startup message reports which provider gates are enabled. A gate does not establish a working provider connection.
 6. Check `/api/health` from the host. Configure an independent HTTPS monitor and an operator alert destination before relying on the service.
 7. Test restart persistence and operator login before connecting any provider number.

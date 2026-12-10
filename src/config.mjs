@@ -76,6 +76,8 @@ export function validateConfig(config) {
     throw new Error(
       "TRUSTED_PROXY_ADDRESSES must contain explicit IP addresses.",
     );
+  if (config.adminEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.adminEmail))
+    throw new Error("ADMIN_EMAIL must be a valid email address.");
   if (Boolean(config.operatorPhone) !== Boolean(config.operatorPassword))
     throw new Error(
       "Set both OPERATOR_PHONE and OPERATOR_PASSWORD for operator bootstrap.",

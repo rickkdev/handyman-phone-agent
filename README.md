@@ -9,12 +9,12 @@ Contracts and payments are separate. The application has no billing integration,
 Use Node 24 or later.
 
 1. Run `npm ci`.
-2. Set `OPERATOR_PHONE` and `OPERATOR_PASSWORD` for the first startup. Use your operator login in international telephone format and a strong password.
+2. Set `ADMIN_EMAIL`, `OPERATOR_PHONE`, and `OPERATOR_PASSWORD` for the first startup. Sign in with the email and password. The phone number is contact information and uses international format.
 3. Set `APP_DATA_DIR` to a private development directory. Keep production credentials and all runtime data outside Git.
 4. Run `npm start`, or `node --env-file=.env scripts/start.mjs` when you have created a private local environment file.
 5. Open the reported URL, normally `http://127.0.0.1:8791`.
 
-First startup creates the operator. Remove both bootstrap environment variables afterward if desired; the account persists. The runtime has private enrollment. Owner access starts with an operator-issued single-use invitation.
+First startup creates the operator. Remove `OPERATOR_PHONE` and `OPERATOR_PASSWORD` afterward if desired; the account persists. Keep `ADMIN_EMAIL` configured for Clerk operator access. On an existing installation, set `ADMIN_EMAIL` and restart to enable email login for the existing operator. The runtime has private enrollment. Owners accept their invitation, then sign in with the invited email address and their password.
 
 The example environment file describes production variables. It is a template, not usable credentials. Production requires HTTPS, persistent storage, an independent webhook secret, and explicit provider configuration. Production never loads the sibling project's environment.
 

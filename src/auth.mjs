@@ -32,6 +32,9 @@ export function createSession(db, tenantId) {
   return { token, csrfToken };
 }
 export function register(db, input) {
+  const ownerEmail = input.email ? text(input.email, "E-Mail-Adresse", 254).toLowerCase() : null;
+  if (ownerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail))
+    fail(400, "Bitte eine gültige E-Mail-Adresse eingeben.");
   const name = text(input.businessName, "Betriebsname", 180),
     ownerPhone = phone(input.phone),
     digest = passwordHash(input.password);
@@ -42,10 +45,12 @@ export function register(db, input) {
         .get(ownerPhone)
     )
       fail(409, "Für diese Nummer besteht bereits ein Konto. Bitte anmelden.");
+    if (ownerEmail && db.prepare("SELECT id FROM businesses WHERE owner_email=?").get(ownerEmail))
+      fail(409, "Für diese E-Mail-Adresse besteht bereits ein Konto. Bitte anmelden.");
     const business = { id: randomUUID(), name, owner_phone: ownerPhone };
     db.prepare(
-      "INSERT INTO businesses(id,name,owner_phone,password_hash,created_at) VALUES(?,?,?,?,?)",
-    ).run(business.id, name, ownerPhone, digest, now());
+      "INSERT INTO businesses(id,name,owner_phone,password_hash,created_at,owner_email) VALUES(?,?,?,?,?,?)",
+    ).run(business.id, name, ownerPhone, digest, now(), ownerEmail);
     db.prepare(
       "INSERT INTO business_access(tenant_id,updated_at) VALUES(?,?)",
     ).run(business.id, now());
@@ -65,20 +70,22 @@ export function register(db, input) {
   });
 }
 export function login(db, input) {
-  const ownerPhone = phone(input.phone);
+  const ownerEmail = text(input.email, "E-Mail-Adresse", 254).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail))
+    fail(400, "Bitte eine gültige E-Mail-Adresse eingeben.");
   const business = db
-    .prepare("SELECT * FROM businesses WHERE owner_phone=?")
-    .get(ownerPhone);
+    .prepare("SELECT * FROM businesses WHERE owner_email=?")
+    .get(ownerEmail);
   if (!business) {
     scryptSync(
       typeof input.password === "string" ? input.password.slice(0, 256) : "",
       "absent-user-timing-pad",
       64,
     );
-    fail(401, "Telefonnummer oder Passwort stimmen nicht.");
+    fail(401, "E-Mail-Adresse oder Passwort stimmen nicht.");
   }
   if (!verifyPassword(input.password, business.password_hash))
-    fail(401, "Telefonnummer oder Passwort stimmen nicht.");
+    fail(401, "E-Mail-Adresse oder Passwort stimmen nicht.");
   return {
     ...createSession(db, business.id),
     user: {

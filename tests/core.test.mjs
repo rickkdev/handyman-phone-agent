@@ -79,6 +79,7 @@ async function setup(t, overrides = {}) {
   ) => {
     const registered = await unauth("/api/auth/register", "POST", {
       businessName: name,
+      email: `owner-${number.replace(/\D/g, "")}@example.invalid`,
       phone: number,
       password: "a-strong-local-password",
     });
@@ -211,14 +212,14 @@ test("outgoing delivery callbacks bind the SaaS sender, accept failures and resi
   );
 });
 
-test("password authentication requires proof and a phone number alone cannot grant access", async (t) => {
+test("email login requires the account email and its password", async (t) => {
   const { unauth, owner } = await setup(t);
   const a = await owner();
   assert.equal((await unauth("/api/state")).status, 401);
   assert.equal(
     (
       await unauth("/api/auth/login", "POST", {
-        phone: a.number,
+        email: `owner-${a.number.replace(/\D/g, "")}@example.invalid`,
         password: "incorrect-password",
       })
     ).status,
@@ -227,7 +228,7 @@ test("password authentication requires proof and a phone number alone cannot gra
   assert.equal(
     (
       await unauth("/api/auth/login", "POST", {
-        phone: a.number,
+        email: `owner-${a.number.replace(/\D/g, "")}@example.invalid`,
         password: "a-strong-local-password",
       })
     ).status,

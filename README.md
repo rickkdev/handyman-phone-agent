@@ -1,8 +1,20 @@
 # Werkannahme
 
+Open-source software under the [MIT license](LICENSE).
+
 German AI telephone reception for two independently managed businesses. The operator enters and approves business facts, issues private owner invitations, assigns dedicated destinations, and activates or suspends service.
 
 Contracts and payments are separate. The application has no billing integration, trial period, or monthly call quota. It reports usage and provider-reported costs.
+
+## Host the landing page on Vercel
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Frickkdev%2Fhandyman-phone-agent)
+
+Use the button to create your own copy, or import this GitHub repository into Vercel for deployments from this repository. Use the repository root, the **Other** framework preset, and Node.js **24.x**. The checked-in `vercel.json` sets the build command to `npm run build:landing` and the output directory to `dist-landing`.
+
+The landing-page build needs no environment variables. It publishes the public website and legal pages. The authenticated application, SQLite database, phone reception, and WhatsApp integrations need a separate persistent Node.js server.
+
+Before publishing a fork, replace the business details, legal text, domain, and demo-booking link with your own. See [the landing-page hosting guide](docs/landing-launch.md) and [Vercel's Git import instructions](https://vercel.com/docs/git).
 
 ## Run locally
 

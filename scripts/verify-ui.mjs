@@ -198,6 +198,10 @@ try {
     await image.evaluate((img) => img.decode());
     await page.screenshot({ path: join(evidence, "login-desktop.png"), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await image.isVisible(), true);
+    const imageBox = await image.boundingBox();
+    const formBox = await page.locator("#auth-form").boundingBox();
+    assert.ok(imageBox.height >= 180 && imageBox.y < formBox.y);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.screenshot({ path: join(evidence, "login-mobile.png"), fullPage: true });
     await page.setViewportSize({ width: 1280, height: 900 });

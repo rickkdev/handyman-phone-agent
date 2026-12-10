@@ -295,14 +295,7 @@ function renderLogin() {
     mount.id = "clerk-sign-in";
     clerkSignInView = { element: mount, signedIn: clerk.isSignedIn };
     const box = $(".auth-box");
-    box.prepend(mount);
-    const operatorAccess = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = "Betreiberzugang";
-    operatorAccess.append(summary);
-    for (const child of [...box.children])
-      if (child !== mount) operatorAccess.append(child);
-    box.append(operatorAccess);
+    box.replaceChildren(mount);
     if (clerk.isSignedIn && !session?.user) {
       mount.innerHTML = '<p class="notice amber">Dieses Konto hat noch keinen freigegebenen Betrieb.</p><button class="btn secondary compact" id="clerk-sign-out">Anderes Konto verwenden</button>';
       $("#clerk-sign-out").onclick = async () => {
@@ -310,6 +303,7 @@ function renderLogin() {
         renderAuth();
       };
     } else clerk.mountSignIn(mount);
+    return;
   }
   $("#auth-form").onsubmit = async (e) => {
     e.preventDefault();

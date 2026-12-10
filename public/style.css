@@ -2508,13 +2508,17 @@ dialog::backdrop {
   .login-visual-copy { padding: 28px; }
 }
 @media (max-width: 700px) {
-  .login-page { display: block; padding: 0; }
-  .login-panel { min-height: 100svh; padding: 28px 24px; }
-  .login-header { flex-direction: row; align-items: center; gap: 12px; }
+  .login-page { display: flex; flex-direction: column; padding: 24px; gap: 24px; }
+  .login-panel { display: contents; }
+  .login-header { order: 0; flex-direction: row; align-items: center; gap: 12px; }
   .login-header .brand { font-size: 21px; gap: 8px; }
   .login-header .brand img { width: 30px; height: 30px; }
   .login-back { font-size: 12px; }
-  .login-content { padding: 48px 0; }
+  .login-content { order: 2; padding: 8px 0; }
   .login-content h1 { font-size: 34px; }
-  .login-visual { display: none; }
+  .login-footer { order: 3; padding-bottom: 8px; }
+  .login-visual { order: 1; min-height: 180px; }
+  .login-visual > img { object-position: center 60%; }
+  .login-visual::after,
+  .login-visual-copy { display: none; }
 }

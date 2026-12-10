@@ -22,6 +22,7 @@ function ui(fetch = async () => Response.json({}), location = {}) {
         isConnected: true,
         append(...children) { this.children.push(...children); },
         prepend(...children) { this.children.unshift(...children); },
+        replaceChildren(...children) { this.children = children; },
         querySelector: (child) => node(`${selector} ${child}`),
         addEventListener(type, handler) {
           this[`on${type}`] = handler;
@@ -335,4 +336,13 @@ test("an authenticated login visit opens the dashboard with a matching route", a
   assert.equal(run("location.pathname"), "/");
   assert.equal(run("location.hash"), "#overview");
   assert.equal(run("refreshedPage"), "overview");
+});
+
+
+test("customer Clerk login shows only its sign-in without operator access", () => {
+  const { run, node } = ui(undefined, { pathname: "/login", hash: "" });
+  run('session = {user:null}; clerk = {isSignedIn:false, mountSignIn: () => {}}; renderAuth()');
+  const children = node(".auth-box").children;
+  assert.equal(children.length, 1);
+  assert.equal(children[0].id, "clerk-sign-in");
 });

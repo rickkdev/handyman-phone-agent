@@ -1,0 +1,66 @@
+.approved-landing {
+  background: #fff;
+}
+.approved-landing a { text-decoration: none; color: inherit; }
+.approved-landing a:focus-visible { outline: 3px solid #9674b6; outline-offset: 4px; }
+.approved-landing .option-nav { max-width: 1180px; margin: auto; height: 100px; display: flex; align-items: center; gap: 32px; padding: 0 20px; }
+.approved-landing .option-brand { color: #000; font-size: 24px; font-weight: 650; letter-spacing: -.8px; }
+.approved-landing .option-nav nav { display: flex; gap: 30px; margin-left: auto; font-size: 12px; color: #62586d; }
+.approved-landing .option-login { border: 1px solid #ddd5e9; border-radius: 24px; padding: 10px 18px; font-size: 12px; white-space: nowrap; }
+.approved-landing .option-hero { max-width: 1250px; margin: auto; display: grid; grid-template-columns: 1.05fr 1fr; align-items: center; gap: 50px; padding: 48px 55px 56px; min-height: 630px; background: #fcfbff; border-radius: 20px; }
+.approved-landing .option-kicker { font-size: 10px; text-transform: uppercase; letter-spacing: 1.7px; color: #766586; margin: 0 0 25px; }
+.approved-landing .option-kicker::before { content: ''; display: inline-block; width: 7px; height: 7px; background: var(--brand-accent); border-radius: 50%; margin-right: 9px; }
+.approved-landing .option-copy h1 { font-size: clamp(42px,4.4vw,62px); line-height: 1.09; letter-spacing: -3.2px; font-weight: 500; margin: 0 0 24px; }
+.approved-landing .option-copy h1 em { font-style: normal; color: #9680b0; }
+.approved-landing .option-intro { max-width: 380px; color: #70657d; font-size: 15px; line-height: 1.8; margin: 0; }
+.approved-landing .option-cta { margin-top: 27px; border-radius: 30px; padding: 16px 24px; color: #fff; background: #2b2541; font-size: 13px; font-weight: 600; display: inline-flex; gap: 30px; align-items: center; }
+.approved-landing .option-cta:hover { background: #4a3b61; }
+.approved-landing .option-cta span { font-size: 19px; }
+.approved-landing .option-visual { position: relative; min-width: 0; height: 520px; isolation: isolate; }
+.approved-landing .option-visual::before { content: ''; position: absolute; inset: 0 -10px; border-radius: 48% 48% 35% 35%; background: radial-gradient(ellipse,#e9e0f3 0%,#f3edf9 50%,#fcfbff00 72%); z-index: -1; }
+.approved-landing .result-step { position: absolute; top: 0; left: 50%; transform: translateX(-50%); margin: 0; }
+.approved-landing .phone-slot { width: 300px; height: 520px; position: relative; transform: scale(.92); transform-origin: top center; }
+.approved-landing .whatsapp-card { width: 300px; height: 520px; margin: 0; left: 0; top: 0; animation: none; visibility: visible; opacity: 1; }
+.approved-landing .result-caption { text-align: center; color: #70657d; font-size: 11px; margin: -20px -30px 0; }
+.approved-landing .call-step { position: absolute; top: 65px; left: -15px; z-index: 2; transform: rotate(-5deg); }
+.approved-landing .call-step > p { display: none; }
+.approved-landing .option-call { display: flex; align-items: center; gap: 12px; padding: 16px 18px; background: #fff; border: 1px solid #ece6f3; border-radius: 18px; box-shadow: 0 12px 30px #65547e12; white-space: nowrap; }
+.approved-landing .call-symbol { width: 34px; height: 34px; }
+.approved-landing .option-call strong { display: block; font-size: 11px; font-weight: 600; }
+.approved-landing .option-call small { display: block; font-size: 9px; color: #736480; margin-top: 5px; }
+.approved-landing .call-dot { width: 6px; height: 6px; background: #70a48e; border-radius: 50%; margin-left: 5px; }
+.approved-landing .example-number { color: #1688ce; }
+.approved-landing .benefits { max-width: 1180px; margin: auto; padding: 50px 20px; display: grid; grid-template-columns: repeat(3,1fr); gap: 35px; }
+.approved-landing .benefits span { font-size: 10px; color: #887b95; }
+.approved-landing .benefits h2 { font-size: 17px; font-weight: 500; line-height: 1.55; letter-spacing: -.4px; margin: 14px 0 0; }
+.approved-landing .closing { max-width: 1140px; margin: 0 auto; padding: 35px 0; display: flex; align-items: center; gap: 20px; border-top: 1px solid #e8e3ee; }
+.approved-landing .closing p { font-size: 14px; line-height: 1.6; margin: 0; }
+.approved-landing .closing-name { margin-left: auto; font-size: 20px; font-weight: 650; letter-spacing: -.6px; color: #000; }
+@media(max-width:850px) {
+  .approved-landing .option-hero { gap: 20px; }
+  .approved-landing .option-nav nav { gap: 18px; }
+  .approved-landing .option-call { padding: 12px; gap: 8px; }
+  .approved-landing .whatsapp-card { transform: scale(.9); transform-origin: top left; }
+  .approved-landing .phone-slot { width: 270px; height: 468px; }
+  .approved-landing .result-caption { margin-top: -20px; }
+}
+@media(max-width:700px) {
+  .approved-landing .option-nav { height: 84px; padding: 0 22px; }
+  .approved-landing .option-brand { font-size: 22px; }
+  .approved-landing .option-nav nav { display: none; }
+  .approved-landing .option-login { margin-left: auto; padding: 9px 12px; }
+  .approved-landing .option-hero { display: block; text-align: center; margin: 0 10px; padding: 32px 18px; min-height: 0; }
+  .approved-landing .option-copy h1 { font-size: 42px; letter-spacing: -1.9px; }
+  .approved-landing .option-kicker { font-size: 8px; letter-spacing: 1px; }
+  .approved-landing .option-intro { margin: auto; font-size: 13px; max-width: 340px; }
+  .approved-landing .option-cta { margin-top: 20px; }
+  .approved-landing .option-visual { max-width: 380px; margin: 35px auto 0; height: 490px; }
+  .approved-landing .call-step { left: 0; top: 42px; }
+  .approved-landing .option-call strong { font-size: 10px; }
+  .approved-landing .call-symbol { width: 28px; height: 28px; }
+  .approved-landing .result-caption { font-size: 10px; }
+  .approved-landing .benefits { grid-template-columns: 1fr; gap: 28px; padding: 35px 28px; }
+  .approved-landing .closing { margin: 0 28px; padding: 25px 0; }
+  .approved-landing .closing p { font-size: 12px; }
+  .approved-landing .closing-name { display: none; }
+}

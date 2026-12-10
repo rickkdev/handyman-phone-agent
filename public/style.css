@@ -573,26 +573,25 @@ dialog::backdrop {
 }
 .landing-hero {
   background-color: #fcfbff;
-  background-image: radial-gradient(circle, #2b254126 1px, transparent 1.3px);
-  background-size: 32px 32px;
-  background-position: center 16px;
   overflow: hidden;
 }
 .landing-hero-inner {
-  width: min(1190px, calc(100% - 64px));
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  align-items: center;
+  gap: 50px;
+  width: min(1110px, calc(100% - 64px));
   margin: auto;
-  padding: 62px 0 40px;
-  text-align: center;
+  padding: 36px 0 42px;
 }
 .landing-copy {
-  max-width: 960px;
-  margin: auto;
+  min-width: 0;
 }
 .landing-kicker {
   display: flex;
   align-items: center;
   gap: 9px;
-  justify-content: center;
+  justify-content: flex-start;
   color: #797187;
   font-size: 10px;
   font-weight: 500;
@@ -605,12 +604,12 @@ dialog::backdrop {
   color: #a68acc;
 }
 .landing-copy h1 {
-  margin: 22px 0 19px;
+  margin: 25px 0 24px;
   font-family: inherit;
-  font-size: clamp(46px, 6vw, 80px);
+  font-size: clamp(44px, 4.5vw, 64px);
   font-weight: 500;
-  letter-spacing: -4px;
-  line-height: 1.08;
+  letter-spacing: -3.2px;
+  line-height: 1.09;
 }
 .landing-copy h1 em {
   font-style: normal;
@@ -618,18 +617,18 @@ dialog::backdrop {
   font-weight: 500;
 }
 .landing-copy > p {
-  max-width: 470px;
-  margin: 0 auto;
+  max-width: 380px;
+  margin: 0;
   color: #797187;
-  font-size: 14px;
-  line-height: 1.75;
+  font-size: 15px;
+  line-height: 1.8;
 }
 .landing-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 25px;
-  justify-content: center;
+  justify-content: flex-start;
   margin: 25px 0 0;
 }
 .landing-actions .btn {
@@ -2056,15 +2055,25 @@ dialog::backdrop {
 }
 .call-flow {
   position: relative;
-  width: min(800px, 100%);
-  margin: 26px auto 0;
+  isolation: isolate;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
 }
-.bubble-stage { position: relative; height: 545px; }
+.call-flow::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 30px -15px 20px;
+  border-radius: 48% 48% 35% 35%;
+  background: radial-gradient(ellipse, #e9e0f3 0%, #f3edf9 50%, #fcfbff00 72%);
+}
+.bubble-stage { position: relative; height: 555px; }
 .incoming-call {
   position: absolute;
   z-index: 1;
-  left: 0;
-  top: 105px;
+  left: -32px;
+  top: 65px;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -2072,21 +2081,21 @@ dialog::backdrop {
   border: 1px solid #f1edf6;
   border-radius: 18px;
   color: #4e435e;
-  background: #ffffffed;
+  background: #fff;
   box-shadow: 0 18px 55px #a694bd1c;
-  transform: rotate(-6deg);
+  transform: rotate(-5deg);
 }
 .incoming-call-icon { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 50%; color: #8c73aa; background: #f1ecf8; }
 .incoming-call svg { width: 16px; height: 16px; }
 .incoming-call strong { display: block; font-size: 11px; font-weight: 500; }
 .incoming-call small { display: block; margin-top: 5px; font-size: 9px; color: #90879d; }
-.call-flow-note { position: absolute; right: 12px; top: 119px; margin: 0; color: #90879d; font-size: 11px; line-height: 1.9; text-align: left; }
+.call-flow-note { position: absolute; left: 0; right: 0; top: 539px; margin: 0; color: #797187; font-size: 11px; line-height: 1.7; text-align: center; }
 .soap-bubble, .bubble-burst {
   position: absolute;
   width: 224px;
   height: 224px;
   border-radius: 50%;
-  top: 52px;
+  top: 110px;
   left: calc(50% - 112px);
   animation: bubble-inflate 8s ease-in-out both;
 }
@@ -2117,7 +2126,7 @@ dialog::backdrop {
   position: absolute;
   width: 300px;
   height: 520px;
-  top: 10px;
+  top: 0;
   left: calc(50% - 150px);
   padding: 6px;
   border: 3px solid #4d4d52;
@@ -2226,6 +2235,25 @@ dialog::backdrop {
   .whatsapp-card { animation: none; opacity: 1; }
 }
 @media (max-width: 900px) {
+  .landing-hero-inner {
+    grid-template-columns: 1fr;
+    gap: 32px;
+    width: min(520px, calc(100% - 38px));
+    padding: 36px 0 30px;
+    text-align: center;
+  }
+  .landing-kicker,
+  .landing-actions {
+    justify-content: center;
+  }
+  .landing-copy > p {
+    margin: 0 auto;
+  }
+  .call-flow {
+    max-width: 380px;
+    margin: 0 auto;
+  }
+  .incoming-call { left: 0; }
   .landing-how {
     gap: 55px;
   }
@@ -2255,9 +2283,8 @@ dialog::backdrop {
   .landing-nav nav {
     display: none;
   }
-  .landing-hero-inner { padding: 48px 0 30px; }
   .landing-copy h1 {
-    font-size: clamp(43px, 11vw, 59px);
+    font-size: clamp(34px, 8vw, 48px);
     letter-spacing: -2px;
   }
   .landing-copy > p {
@@ -2266,12 +2293,9 @@ dialog::backdrop {
   .landing-actions {
     gap: 15px 20px;
   }
-  .call-flow { margin-top: 24px; }
-  .bubble-stage { height: 630px; }
-  .incoming-call { top: 0; left: 50%; transform: translateX(-50%) rotate(-4deg); width: max-content; }
-  .call-flow-note { display: none; }
-  .soap-bubble, .bubble-burst { top: 115px; }
-  .whatsapp-card { top: 80px; width: min(300px, 100%); left: 50%; margin-left: max(-150px, -50%); }
+  .incoming-call { width: max-content; padding: 13px 15px; }
+  .call-flow-note { font-size: 10px; }
+  .whatsapp-card { width: min(300px, 100%); left: 50%; margin-left: max(-150px, -50%); }
   .landing-benefits {
     padding: 64px 0;
   }
